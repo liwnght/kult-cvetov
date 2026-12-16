@@ -922,12 +922,21 @@ function setupClientAuth() {
       if (button) button.disabled = true;
       try {
         try { localStorage.setItem(CLIENT_LAST_LOGIN_KEY, username); } catch (e) { /* ignore */ }
-        const response = await fetch('/api/client/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password })
-        });
-        const data = await response.json();
+        let response;
+        try {
+          response = await fetch('/api/client/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+        } catch (e) {
+          throw new Error('Сервер с базой данных недоступен. Это статическая демо-версия сайта.');
+        }
+        let data = null;
+        try { data = await response.json(); } catch (e) { data = null; }
+        if (!data) {
+          throw new Error('Личный кабинет работает только при запущенном сервере с базой данных. На GitHub Pages доступна демо-версия без входа.');
+        }
         if (!response.ok || !data.ok) {
           if (data.cooldown || response.status === 429) startClientCooldown(data.seconds_left || 30);
           throw new Error(data.error || 'Не удалось войти');

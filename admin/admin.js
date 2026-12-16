@@ -283,15 +283,24 @@ async function doLogin(event) {
   try {
     const username = form.username.value.trim();
     localStorage.setItem('kult_last_staff_login', username);
-    const response = await fetch(`${API}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username,
-        password: form.password.value
-      })
-    });
-    const data = await response.json();
+    let response;
+    try {
+      response = await fetch(`${API}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username,
+          password: form.password.value
+        })
+      });
+    } catch (e) {
+      throw new Error('Сервер с базой данных недоступен. Это статическая демо-версия панели на GitHub Pages.');
+    }
+    let data = null;
+    try { data = await response.json(); } catch (e) { data = null; }
+    if (!data) {
+      throw new Error('Вход в панель работает только при запущенном сервере с базой данных. На GitHub Pages доступна только демо-версия интерфейса.');
+    }
     if (!response.ok || !data.ok) {
       if (data.cooldown || response.status === 429) startLoginCooldown(data.seconds_left || 30);
       throw new Error(data.error || 'Не удалось войти');
@@ -1529,6 +1538,9 @@ function setupPasswordToggles(root = document) {
 /* ---------- boot ---------- */
 async function boot() {
   setupPasswordToggles();
+  if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) {
+    $$('a[href^="http://127.0.0.1:8780"]').forEach((link) => { link.href = '../'; });
+  }
   const loginForm = $('#loginForm');
   if (loginForm) loginForm.addEventListener('submit', doLogin);
   const burger = $('#burger');
