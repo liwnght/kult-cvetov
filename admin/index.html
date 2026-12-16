@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Культ цветов — вход в панель</title>
+  <link rel="stylesheet" href="../assets/fonts/fonts.css?v=20261129f">
+  <link rel="stylesheet" href="admin.css?v=20261216a">
+</head>
+<body>
+  <div class="login-view" id="loginView">
+    <div class="login-bg"></div>
+    <div class="login-card">
+      <div class="brand brand--login">
+        <span class="brand__mark">КЦ</span>
+        <div>
+          <strong>Культ цветов</strong>
+          <span>панель управления</span>
+        </div>
+      </div>
+      <h1>Вход в панель управления</h1>
+      <p class="muted">Один вход для администратора и менеджера. После входа откроется соответствующая панель.</p>
+      <form id="loginForm" autocomplete="on">
+        <label>
+          <span>Логин</span>
+          <input name="username" type="text" value="admin" autocomplete="username" required>
+        </label>
+        <div class="login-field">
+          <label for="adminLoginPassword">Пароль</label>
+          <div class="password-field">
+            <input id="adminLoginPassword" name="password" type="password" value="admin123" autocomplete="current-password" required>
+            <button class="password-toggle" type="button" data-toggle-password aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">
+              <svg class="password-toggle__show" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="password-toggle__hide" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.2 3.8M6.5 6.7C4 8.4 2.5 12 2.5 12s3.5 6 9.5 6c1.6 0 3-.4 4.3-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="login-error" id="loginError" hidden></div>
+        <button class="btn btn--accent btn--full" type="submit">Войти</button>
+      </form>
+      <a class="login-link" href="http://127.0.0.1:8780/" target="_blank" rel="noopener">Открыть публичный сайт →</a>
+    </div>
+  </div>
+
+  <div class="app-view" id="appView" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand__mark">КЦ</span>
+        <div>
+          <strong>Культ цветов</strong>
+          <span id="brandRole">панель управления</span>
+        </div>
+      </div>
+      <nav class="nav">
+        <button class="nav__item" data-route="dashboard"><span class="nav__icon">◈</span><span>Дашборд</span></button>
+        <button class="nav__item" data-route="orders"><span class="nav__icon">▤</span><span>Заказы</span><span class="nav__count" id="navOrders"></span></button>
+        <button class="nav__item" data-route="live"><span class="nav__icon">◉</span><span>Корзины онлайн</span><span class="nav__pulse" id="navPulse"></span></button>
+        <button class="nav__item" data-route="clients"><span class="nav__icon">☺</span><span>Клиенты</span></button>
+        <button class="nav__item" data-route="bouquets"><span class="nav__icon">✿</span><span>Букеты</span></button>
+        <div class="nav__label" id="navAdminLabel">Только администратор</div>
+        <button class="nav__item" data-route="reviews"><span class="nav__icon">★</span><span>Отзывы</span></button>
+        <button class="nav__item" data-route="reports"><span class="nav__icon">▥</span><span>Отчёты</span></button>
+        <button class="nav__item" data-route="settings"><span class="nav__icon">⚙</span><span>Настройки магазина</span></button>
+        <button class="nav__item" data-route="database"><span class="nav__icon">▣</span><span>База данных</span></button>
+        <button class="nav__item" data-route="journal"><span class="nav__icon">☰</span><span>Журнал действий</span></button>
+      </nav>
+      <div class="sidebar__foot">
+        <a href="http://127.0.0.1:8780/" target="_blank" rel="noopener">Публичный сайт ↗</a>
+        <span id="dbEngineLabel">База данных · kultcvetov_live</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn burger" id="burger" type="button" aria-label="Меню">☰</button>
+        <div class="topbar__title">
+          <h1 id="pageTitle">Дашборд</h1>
+          <span id="pageSubtitle">Сводка магазина в реальном времени</span>
+        </div>
+        <div class="topbar__actions">
+          <span class="live-dot" id="liveDot" title="Автообновление"></span>
+          <button class="btn btn--ghost" data-action="refresh" type="button">Обновить</button>
+          <div class="user-chip" id="userChip">
+            <span class="user-chip__avatar">A</span>
+            <span class="user-chip__name">admin</span>
+          </div>
+          <button class="btn btn--ghost" data-action="logout" type="button">Выйти</button>
+        </div>
+      </header>
+      <div class="content" id="content"></div>
+    </main>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div class="toast" id="toast" hidden></div>
+  <script src="admin.js?v=20261216a"></script>
+</body>
+</html>
