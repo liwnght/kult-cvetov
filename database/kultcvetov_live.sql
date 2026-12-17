@@ -423,7 +423,8 @@ BEGIN
   END IF;
 END$$
 
--- 2.2. После обновления позиции заказа: пересчет итоговой суммы заказа
+-- 2.2. После обновления позиции заказа: пересчет итоговой суммы заказа,
+--      корректировка остатка букета и бонусов клиента
 CREATE TRIGGER trg_order_items_au
 AFTER UPDATE ON order_items
 FOR EACH ROW
@@ -435,6 +436,8 @@ BEGIN
   DECLARE v_method VARCHAR(20) DEFAULT 'courier';
   DECLARE v_base DECIMAL(10,2) DEFAULT 15.00;
   DECLARE v_free DECIMAL(10,2) DEFAULT 250.00;
+  DECLARE v_client_old INT;
+  DECLARE v_client_new INT;
 
   SELECT COALESCE(SUM(line_total), 0.00) INTO v_sub
   FROM order_items WHERE order_id = NEW.order_id;
@@ -457,9 +460,35 @@ BEGIN
          delivery_fee = v_del,
          total        = GREATEST(0.00, v_sub - v_disc) + v_del
    WHERE order_id = NEW.order_id;
+
+  -- остаток: возвращаем прежнее количество и списываем новое
+  UPDATE bouquets
+     SET stock_qty = stock_qty + OLD.qty
+   WHERE bouquet_id = OLD.bouquet_id;
+
+  UPDATE bouquets
+     SET stock_qty = GREATEST(0, stock_qty - NEW.qty)
+   WHERE bouquet_id = NEW.bouquet_id;
+
+  -- бонусы: снимаем начисление по прежней сумме и начисляем по новой
+  SELECT client_id INTO v_client_old FROM orders WHERE order_id = OLD.order_id;
+  SELECT client_id INTO v_client_new FROM orders WHERE order_id = NEW.order_id;
+
+  IF v_client_old IS NOT NULL THEN
+    UPDATE clients
+       SET bonus_points = GREATEST(0.00, ROUND(bonus_points - (OLD.line_total * 0.05), 2))
+     WHERE client_id = v_client_old;
+  END IF;
+
+  IF v_client_new IS NOT NULL THEN
+    UPDATE clients
+       SET bonus_points = ROUND(bonus_points + (NEW.line_total * 0.05), 2)
+     WHERE client_id = v_client_new;
+  END IF;
 END$$
 
--- 2.3. После удаления позиции заказа: пересчет суммы и возврат букета на склад
+-- 2.3. После удаления позиции заказа: пересчет суммы, возврат букета на склад
+--      и списание начисленных за позицию бонусов
 CREATE TRIGGER trg_order_items_ad
 AFTER DELETE ON order_items
 FOR EACH ROW
@@ -471,12 +500,13 @@ BEGIN
   DECLARE v_method VARCHAR(20) DEFAULT 'courier';
   DECLARE v_base DECIMAL(10,2) DEFAULT 15.00;
   DECLARE v_free DECIMAL(10,2) DEFAULT 250.00;
+  DECLARE v_client INT;
 
   SELECT COALESCE(SUM(line_total), 0.00) INTO v_sub
   FROM order_items WHERE order_id = OLD.order_id;
 
-  SELECT zone_id, delivery_method, discount_amount
-    INTO v_zone, v_method, v_disc
+  SELECT zone_id, delivery_method, discount_amount, client_id
+    INTO v_zone, v_method, v_disc, v_client
   FROM orders WHERE order_id = OLD.order_id;
 
   IF v_zone IS NOT NULL THEN
@@ -499,6 +529,12 @@ BEGIN
   UPDATE bouquets
      SET stock_qty = stock_qty + OLD.qty
    WHERE bouquet_id = OLD.bouquet_id;
+
+  IF v_client IS NOT NULL THEN
+    UPDATE clients
+       SET bonus_points = GREATEST(0.00, ROUND(bonus_points - (OLD.line_total * 0.05), 2))
+     WHERE client_id = v_client;
+  END IF;
 END$$
 
 -- 2.4. Автоматическая запись в историю при смене статуса заказа

@@ -114,6 +114,38 @@ OCCASION_LABELS = {
 }
 
 
+SIZE_CODE_ALIASES = {
+    'S': 'S', 'SMALL': 'S', 'MINI': 'S', 'КОМПАКТ': 'S', 'КОМПАКТНЫЙ': 'S',
+    'M': 'M', 'MEDIUM': 'M', 'CLASSIC': 'M', 'КЛАССИКА': 'M', 'СТАНДАРТ': 'M',
+    'L': 'L', 'LARGE': 'L', 'GRAND': 'L', 'LUX': 'L', 'XL': 'L', 'ЩЕДРЫЙ': 'L', 'ГРАНД': 'L',
+}
+
+
+def normalize_size_code(value, default='M'):
+    """Приводит размер букета с сайта или из панели к коду S/M/L из таблицы bouquet_sizes."""
+    raw = str(value or '').strip().upper()
+    if not raw:
+        return default
+    if raw in SIZE_CODE_ALIASES:
+        return SIZE_CODE_ALIASES[raw]
+    return SIZE_CODE_ALIASES.get(raw[:1], default)
+
+
+def describe_db_error(error):
+    """Достаёт понятный текст из ошибки базы, вызванной триггером или ограничением."""
+    raw = str(error)
+    quoted = re.search(r"\((\d+),\s*['\"](.+?)['\"]\)", raw, re.S)
+    if quoted:
+        raw = quoted.group(2)
+    if 'Цена букета' in raw:
+        return 'Цена букета должна быть больше нуля'
+    if 'stock_qty' in raw and ('CHECK' in raw or 'constraint' in raw.lower()):
+        return 'Остаток не может быть отрицательным'
+    if 'UNIQUE constraint failed: bouquets.slug' in raw:
+        return 'Букет с таким кодом уже есть в каталоге'
+    return raw
+
+
 def bump_sync(event_name='update'):
     with SYNC_LOCK:
         v = int(time.time() * 1000)
@@ -253,37 +285,37 @@ DB_TRIGGERS = [
         'name': 'trg_order_items_ai',
         'event': 'после добавления позиции заказа',
         'title': 'Пересчёт заказа, склада и бонусов',
-        'description': 'После добавления позиции автоматически пересчитывает сумму заказа и доставку, списывает букет со склада и начисляет клиенту бонусы.',
+        'description': 'После добавления позиции пересчитывает сумму заказа, доставку и итог, списывает количество букета со склада, повышает популярность и начисляет клиенту 5% бонусов.',
     },
     {
         'name': 'trg_order_items_au',
         'event': 'после изменения позиции заказа',
-        'title': 'Пересчёт после изменения позиции',
-        'description': 'При изменении количества или цены позиции заново считает промежуточную сумму, доставку и итог заказа.',
+        'title': 'Пересчёт заказа и корректировка склада',
+        'description': 'При изменении количества, цены или букета позиции заново считает сумму, доставку и итог заказа, возвращает или списывает разницу остатка и корректирует бонусы клиента.',
     },
     {
         'name': 'trg_order_items_ad',
         'event': 'после удаления позиции заказа',
         'title': 'Возврат букета на склад',
-        'description': 'При удалении позиции возвращает количество букета на склад и пересчитывает итог заказа.',
+        'description': 'При удалении позиции возвращает количество букета на склад, пересчитывает итог заказа и списывает начисленные за позицию бонусы.',
     },
     {
         'name': 'trg_orders_status_au',
         'event': 'после изменения статуса заказа',
         'title': 'История статусов заказа',
-        'description': 'При смене статуса заказа автоматически добавляет запись в историю статусов.',
+        'description': 'При смене статуса заказа автоматически добавляет запись в историю статусов с прежним и новым значением.',
     },
     {
         'name': 'trg_bouquets_bu',
         'event': 'перед изменением букета',
         'title': 'Запрет нулевой цены',
-        'description': 'Не позволяет сохранить букет с ценой 0 или меньше и обнуляет отрицательный остаток.',
+        'description': 'Не позволяет сохранить букет с ценой 0 или меньше; отрицательный остаток дополнительно запрещён ограничением CHECK таблицы.',
     },
     {
         'name': 'trg_reviews_bi',
         'event': 'перед добавлением отзыва',
         'title': 'Ограничение рейтинга 1–5',
-        'description': 'Приводит рейтинг отзыва к допустимому диапазону 1–5.',
+        'description': 'Контролирует рейтинг отзыва в диапазоне 1–5; в MySQL триггер приводит значение к допустимым границам до проверки CHECK.',
     },
 ]
 
@@ -291,7 +323,7 @@ DB_PROCEDURES = [
     {
         'name': 'sp_add_order',
         'title': 'Быстрое создание заказа',
-        'description': 'Создаёт клиента (если его ещё нет), заказ и одну позицию, рассчитывает цену по размеру букета.',
+        'description': 'Создаёт клиента (если его ещё нет), заказ и одну позицию, рассчитывает цену функцией fn_price_by_size и запускает триггеры пересчёта заказа, склада и бонусов.',
         'params': 'ФИО, телефон, адрес, способ доставки, оплата, открытка, букет, размер, количество',
     },
     {
@@ -420,7 +452,11 @@ class SQLiteConnectionWrapper:
         )
         r2 = cur.fetchone()
         mult = float(r2[0]) if r2 else 1.0
-        return float(round(float(r1[0]) * mult, 0))
+        base = float(r1[0])
+        if abs(mult - 1.0) < 1e-9:
+            return base
+        # Округление до 5 BYN — так же, как считает цена на витрине.
+        return float(round(base * mult / 5) * 5)
 
     def _fn_client_level(self, client_id):
         cur = self.conn.cursor()
@@ -534,6 +570,171 @@ def execute_mysql_script(conn, raw_sql: str):
     cur.close()
 
 
+SQLITE_TRIGGERS_SQL = """
+DROP TRIGGER IF EXISTS trg_order_items_ai;
+DROP TRIGGER IF EXISTS trg_order_items_au;
+DROP TRIGGER IF EXISTS trg_order_items_ad;
+DROP TRIGGER IF EXISTS trg_orders_status_au;
+DROP TRIGGER IF EXISTS trg_bouquets_bu;
+DROP TRIGGER IF EXISTS trg_reviews_bi;
+
+CREATE TRIGGER trg_order_items_ai
+AFTER INSERT ON order_items
+BEGIN
+  UPDATE orders
+     SET subtotal = (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id),
+         delivery_fee = CASE
+           WHEN delivery_method = 'pickup'
+             OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id) >=
+                (SELECT free_from_total FROM delivery_zones WHERE zone_id = orders.zone_id)
+             OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id) = 0
+           THEN 0.00
+           ELSE (SELECT base_fee FROM delivery_zones WHERE zone_id = orders.zone_id)
+         END
+   WHERE order_id = NEW.order_id;
+
+  UPDATE orders
+     SET total = MAX(0.00, subtotal - discount_amount) + delivery_fee,
+         updated_at = datetime('now','localtime')
+   WHERE order_id = NEW.order_id;
+
+  UPDATE bouquets
+     SET stock_qty  = MAX(0, stock_qty - NEW.qty),
+         popularity = MIN(100, popularity + 1)
+   WHERE bouquet_id = NEW.bouquet_id;
+
+  UPDATE clients
+     SET bonus_points = ROUND(bonus_points + (NEW.line_total * 0.05), 2)
+   WHERE client_id = (SELECT client_id FROM orders WHERE order_id = NEW.order_id);
+END;
+
+CREATE TRIGGER trg_order_items_au
+AFTER UPDATE ON order_items
+BEGIN
+  UPDATE orders
+     SET subtotal = (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id),
+         delivery_fee = CASE
+           WHEN delivery_method = 'pickup'
+             OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id) >=
+                (SELECT free_from_total FROM delivery_zones WHERE zone_id = orders.zone_id)
+             OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id) = 0
+           THEN 0.00
+           ELSE (SELECT base_fee FROM delivery_zones WHERE zone_id = orders.zone_id)
+         END
+   WHERE order_id = OLD.order_id AND OLD.order_id <> NEW.order_id;
+
+  UPDATE orders
+     SET total = MAX(0.00, subtotal - discount_amount) + delivery_fee,
+         updated_at = datetime('now','localtime')
+   WHERE order_id = OLD.order_id AND OLD.order_id <> NEW.order_id;
+
+  UPDATE orders
+     SET subtotal = (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id),
+         delivery_fee = CASE
+           WHEN delivery_method = 'pickup'
+             OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id) >=
+                (SELECT free_from_total FROM delivery_zones WHERE zone_id = orders.zone_id)
+             OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id) = 0
+           THEN 0.00
+           ELSE (SELECT base_fee FROM delivery_zones WHERE zone_id = orders.zone_id)
+         END
+   WHERE order_id = NEW.order_id;
+
+  UPDATE orders
+     SET total = MAX(0.00, subtotal - discount_amount) + delivery_fee,
+         updated_at = datetime('now','localtime')
+   WHERE order_id = NEW.order_id;
+
+  UPDATE bouquets
+     SET stock_qty = MAX(0, stock_qty + OLD.qty - NEW.qty)
+   WHERE bouquet_id = NEW.bouquet_id AND OLD.bouquet_id = NEW.bouquet_id;
+
+  UPDATE bouquets
+     SET stock_qty = stock_qty + OLD.qty
+   WHERE bouquet_id = OLD.bouquet_id AND OLD.bouquet_id <> NEW.bouquet_id;
+
+  UPDATE bouquets
+     SET stock_qty = MAX(0, stock_qty - NEW.qty)
+   WHERE bouquet_id = NEW.bouquet_id AND OLD.bouquet_id <> NEW.bouquet_id;
+
+  UPDATE clients
+     SET bonus_points = ROUND(MAX(0.00, bonus_points + ((NEW.line_total - OLD.line_total) * 0.05)), 2)
+   WHERE OLD.order_id = NEW.order_id
+     AND client_id = (SELECT client_id FROM orders WHERE order_id = NEW.order_id);
+
+  UPDATE clients
+     SET bonus_points = ROUND(MAX(0.00, bonus_points - (OLD.line_total * 0.05)), 2)
+   WHERE OLD.order_id <> NEW.order_id
+     AND client_id = (SELECT client_id FROM orders WHERE order_id = OLD.order_id);
+
+  UPDATE clients
+     SET bonus_points = ROUND(bonus_points + (NEW.line_total * 0.05), 2)
+   WHERE OLD.order_id <> NEW.order_id
+     AND client_id = (SELECT client_id FROM orders WHERE order_id = NEW.order_id);
+END;
+
+CREATE TRIGGER trg_order_items_ad
+AFTER DELETE ON order_items
+BEGIN
+  UPDATE orders
+     SET subtotal = (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id),
+         delivery_fee = CASE
+           WHEN delivery_method = 'pickup'
+             OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id) >=
+                (SELECT free_from_total FROM delivery_zones WHERE zone_id = orders.zone_id)
+             OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id) = 0
+           THEN 0.00
+           ELSE (SELECT base_fee FROM delivery_zones WHERE zone_id = orders.zone_id)
+         END
+   WHERE order_id = OLD.order_id;
+
+  UPDATE orders
+     SET total = MAX(0.00, subtotal - discount_amount) + delivery_fee,
+         updated_at = datetime('now','localtime')
+   WHERE order_id = OLD.order_id;
+
+  UPDATE bouquets
+     SET stock_qty = stock_qty + OLD.qty
+   WHERE bouquet_id = OLD.bouquet_id;
+
+  UPDATE clients
+     SET bonus_points = ROUND(MAX(0.00, bonus_points - (OLD.line_total * 0.05)), 2)
+   WHERE client_id = (SELECT client_id FROM orders WHERE order_id = OLD.order_id);
+END;
+
+CREATE TRIGGER trg_orders_status_au
+AFTER UPDATE OF status ON orders
+WHEN OLD.status <> NEW.status
+BEGIN
+  INSERT INTO order_status_history (order_id, old_status, new_status, changed_by, note)
+  VALUES (NEW.order_id, OLD.status, NEW.status, 'trigger',
+          'Статус изменён с «' || OLD.status || '» на «' || NEW.status || '»');
+END;
+
+CREATE TRIGGER trg_bouquets_bu
+BEFORE UPDATE ON bouquets
+WHEN NEW.price <= 0
+BEGIN
+  SELECT RAISE(ABORT, 'Цена букета должна быть больше нуля');
+END;
+
+CREATE TRIGGER trg_reviews_bi
+AFTER INSERT ON reviews
+WHEN NEW.rating < 1 OR NEW.rating > 5
+BEGIN
+  UPDATE reviews
+     SET rating = MIN(5, MAX(1, NEW.rating))
+   WHERE review_id = NEW.review_id;
+END;
+"""
+
+
+def ensure_sqlite_triggers(conn):
+    """Recreate the six canonical SQLite triggers, keeping the existing data."""
+    conn.executescript(SQLITE_TRIGGERS_SQL)
+    conn.commit()
+
+
 def init_sqlite_from_sql_file(force_rebuild=False):
     """Create a missing SQLite database or safely migrate the existing one."""
     os.makedirs(DB_DIR, exist_ok=True)
@@ -564,6 +765,7 @@ def init_sqlite_from_sql_file(force_rebuild=False):
                 finally:
                     backup_conn.close()
             migrate_sqlite_connection(test_conn, SQL_PATH)
+            ensure_sqlite_triggers(test_conn)
             test_conn.execute("SELECT COUNT(*) FROM v_catalog").fetchone()
             test_conn.execute("SELECT sale_day, revenue FROM v_daily_revenue LIMIT 1").fetchone()
             test_conn.commit()
@@ -788,108 +990,7 @@ def init_sqlite_from_sql_file(force_rebuild=False):
     """)
 
     # 2. Создаем 6 триггеров в SQLite (идентично MySQL)
-    cur.executescript("""
-    CREATE TRIGGER trg_order_items_ai
-    AFTER INSERT ON order_items
-    BEGIN
-      UPDATE orders
-         SET subtotal = (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id),
-             delivery_fee = CASE
-               WHEN delivery_method = 'pickup'
-                 OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id) >=
-                    (SELECT free_from_total FROM delivery_zones WHERE zone_id = orders.zone_id)
-                 OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id) = 0
-               THEN 0.00
-               ELSE (SELECT base_fee FROM delivery_zones WHERE zone_id = orders.zone_id)
-             END
-       WHERE order_id = NEW.order_id;
-
-      UPDATE orders
-         SET total = MAX(0.00, subtotal - discount_amount) + delivery_fee,
-             updated_at = datetime('now','localtime')
-       WHERE order_id = NEW.order_id;
-
-      UPDATE bouquets
-         SET stock_qty  = MAX(0, stock_qty - NEW.qty),
-             popularity = MIN(100, popularity + 1)
-       WHERE bouquet_id = NEW.bouquet_id;
-
-      UPDATE clients
-         SET bonus_points = ROUND(bonus_points + (NEW.line_total * 0.05), 2)
-       WHERE client_id = (SELECT client_id FROM orders WHERE order_id = NEW.order_id);
-    END;
-
-    CREATE TRIGGER trg_order_items_au
-    AFTER UPDATE ON order_items
-    BEGIN
-      UPDATE orders
-         SET subtotal = (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id),
-             delivery_fee = CASE
-               WHEN delivery_method = 'pickup'
-                 OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id) >=
-                    (SELECT free_from_total FROM delivery_zones WHERE zone_id = orders.zone_id)
-                 OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = NEW.order_id) = 0
-               THEN 0.00
-               ELSE (SELECT base_fee FROM delivery_zones WHERE zone_id = orders.zone_id)
-             END
-       WHERE order_id = NEW.order_id;
-
-      UPDATE orders
-         SET total = MAX(0.00, subtotal - discount_amount) + delivery_fee,
-             updated_at = datetime('now','localtime')
-       WHERE order_id = NEW.order_id;
-    END;
-
-    CREATE TRIGGER trg_order_items_ad
-    AFTER DELETE ON order_items
-    BEGIN
-      UPDATE orders
-         SET subtotal = (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id),
-             delivery_fee = CASE
-               WHEN delivery_method = 'pickup'
-                 OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id) >=
-                    (SELECT free_from_total FROM delivery_zones WHERE zone_id = orders.zone_id)
-                 OR (SELECT COALESCE(SUM(line_total), 0) FROM order_items WHERE order_id = OLD.order_id) = 0
-               THEN 0.00
-               ELSE (SELECT base_fee FROM delivery_zones WHERE zone_id = orders.zone_id)
-             END
-       WHERE order_id = OLD.order_id;
-
-      UPDATE orders
-         SET total = MAX(0.00, subtotal - discount_amount) + delivery_fee,
-             updated_at = datetime('now','localtime')
-       WHERE order_id = OLD.order_id;
-
-      UPDATE bouquets
-         SET stock_qty = stock_qty + OLD.qty
-       WHERE bouquet_id = OLD.bouquet_id;
-    END;
-
-    CREATE TRIGGER trg_orders_status_au
-    AFTER UPDATE OF status ON orders
-    WHEN OLD.status <> NEW.status
-    BEGIN
-      INSERT INTO order_status_history (order_id, old_status, new_status, changed_by, note)
-      VALUES (NEW.order_id, OLD.status, NEW.status, 'trigger',
-              'Статус изменён с «' || OLD.status || '» на «' || NEW.status || '»');
-    END;
-
-    CREATE TRIGGER trg_bouquets_bu
-    BEFORE UPDATE ON bouquets
-    WHEN NEW.price <= 0
-    BEGIN
-      SELECT RAISE(ABORT, 'Цена букета должна быть больше нуля');
-    END;
-
-    CREATE TRIGGER trg_reviews_bi
-    AFTER INSERT ON reviews
-    WHEN NEW.rating < 1 OR NEW.rating > 5
-    BEGIN
-      UPDATE reviews
-         SET rating = MIN(5, MAX(1, NEW.rating))
-       WHERE review_id = NEW.review_id;
-    END;
-    """)
+    cur.executescript(SQLITE_TRIGGERS_SQL)
 
     # 3. Загружаем все INSERT из database/kultcvetov_live.sql
     if os.path.isfile(SQL_PATH):
@@ -2010,7 +2111,8 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 if DB_ENGINE == 'mysql':
                     cur.execute(
                         """SELECT trigger_name AS name, event_manipulation AS event_name,
-                                  event_object_table AS table_name, action_timing
+                                  event_object_table AS table_name, action_timing,
+                                  action_statement AS sql
                              FROM information_schema.triggers
                             WHERE trigger_schema = DATABASE()
                             ORDER BY trigger_name"""
@@ -2023,10 +2125,54 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                             ORDER BY routine_type, routine_name"""
                     )
                     routines = cur.fetchall()
+                    cur.execute(
+                        """SELECT table_name AS name
+                             FROM information_schema.views
+                            WHERE table_schema = DATABASE()
+                            ORDER BY table_name"""
+                    )
+                    views = [r['name'] for r in cur.fetchall()]
                 else:
-                    cur.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
-                    db_triggers = [{'name': r['name'], 'event_name': '', 'table_name': '', 'action_timing': ''} for r in cur.fetchall()]
+                    cur.execute(
+                        "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name"
+                    )
+                    db_triggers = []
+                    for r in cur.fetchall():
+                        sql_text = r.get('sql') or ''
+                        # Событие берём из заголовка CREATE TRIGGER, а не из тела:
+                        # внутри тела могут встречаться другие INSERT/UPDATE/DELETE.
+                        header = re.search(
+                            r'\b(BEFORE|AFTER)\s+(INSERT|UPDATE|DELETE)\b',
+                            sql_text,
+                            re.IGNORECASE,
+                        )
+                        if header:
+                            timing = header.group(1).upper()
+                            event_name = header.group(2).upper()
+                        else:
+                            upper_sql = sql_text.upper()
+                            timing = 'BEFORE' if 'BEFORE' in upper_sql else 'AFTER'
+                            event_name = ''
+                            for token in ('INSERT', 'UPDATE', 'DELETE'):
+                                if f' {token} ' in upper_sql or f' {token}\n' in upper_sql:
+                                    event_name = token
+                                    break
+                        db_triggers.append({
+                            'name': r['name'],
+                            'event_name': event_name,
+                            'table_name': r.get('tbl_name') or '',
+                            'action_timing': timing,
+                            'sql': sql_text,
+                        })
                     routines = []
+                    cur.execute("SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY name")
+                    views = [r['name'] for r in cur.fetchall()]
+                cur.execute(
+                    """SELECT COUNT(*) AS cnt, COALESCE(SUM(stock_qty), 0) AS total_stock,
+                              COALESCE(MIN(stock_qty), 0) AS min_stock
+                         FROM bouquets WHERE is_active = 1"""
+                )
+                stock_row = cur.fetchone() or {}
                 cur.close()
                 conn.close()
                 self.send_json({
@@ -2035,12 +2181,19 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     'user': user,
                     'tables': inventory,
                     'table_count': len(inventory),
+                    'views': views,
+                    'view_count': len(views),
                     'triggers': DB_TRIGGERS,
                     'db_triggers': db_triggers,
                     'procedures': DB_PROCEDURES,
                     'functions': DB_FUNCTIONS,
                     'routines': routines,
                     'roles': DB_ROLES,
+                    'stock': {
+                        'active_bouquets': int(stock_row.get('cnt') or 0),
+                        'total': int(stock_row.get('total_stock') or 0),
+                        'min': int(stock_row.get('min_stock') or 0),
+                    },
                     'lock_policy': {'attempts': LOCK_AFTER_ATTEMPTS, 'seconds': LOCK_SECONDS},
                     'sync': get_sync_state(),
                 })
@@ -2756,13 +2909,11 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 inserted_items = []
                 for it in items:
                     b_id = it.get('bouquet_id')
-                    b_slug = it.get('id') or it.get('slug')
+                    b_slug = it.get('code') or it.get('id') or it.get('slug')
                     b_title = it.get('title') or it.get('name') or ''
                     u_price = float(it.get('price') or 0)
                     qty = max(1, int(it.get('qty') or 1))
-                    size_code = (it.get('size') or 'M')[:1].upper()
-                    if size_code not in ('S', 'M', 'L'):
-                        size_code = 'M'
+                    size_code = normalize_size_code(it.get('size'))
 
                     if not b_id and b_slug:
                         cur.execute("SELECT bouquet_id, name, price FROM bouquets WHERE slug = %s LIMIT 1", (b_slug,))
@@ -2782,8 +2933,32 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                         if u_price <= 0:
                             u_price = float(b_found['price'])
 
-                    cur.execute("SELECT stock_qty FROM bouquets WHERE bouquet_id = %s", (b_id,))
-                    st_before = int((cur.fetchone() or {}).get('stock_qty') or 0)
+                    cur.execute("SELECT name, stock_qty, is_active FROM bouquets WHERE bouquet_id = %s", (b_id,))
+                    b_stock = cur.fetchone() or {}
+                    st_before = int(b_stock.get('stock_qty') or 0)
+                    if not b_title:
+                        b_title = str(b_stock.get('name') or 'Букет')
+                    if not b_stock or int(b_stock.get('is_active') or 0) != 1:
+                        conn.rollback()
+                        cur.close()
+                        conn.close()
+                        self.send_json({'ok': False, 'error': f'Букет «{b_title}» сейчас недоступен для заказа.'}, status=409)
+                        return
+                    if st_before < qty:
+                        conn.rollback()
+                        cur.close()
+                        conn.close()
+                        self.send_json({
+                            'ok': False,
+                            'error': f'Недостаточно букетов «{b_title}» на складе: осталось {st_before} шт., а в заказе {qty} шт.',
+                        }, status=409)
+                        return
+
+                    # Цена с учётом размера: та же функция, что и на витрине.
+                    cur.execute("SELECT fn_price_by_size(%s, %s) AS size_price", (b_id, size_code))
+                    size_price = float((cur.fetchone() or {}).get('size_price') or 0)
+                    if size_price > 0:
+                        u_price = size_price
 
                     line_total = round(u_price * qty, 2)
                     cur.execute(
@@ -2807,9 +2982,6 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
 
                 cur.execute("SELECT * FROM v_order_details WHERE order_id = %s", (order_id,))
                 order_summary = cur.fetchone()
-                total_sum = float((order_summary or {}).get('total') or 0)
-                bonus_added = round(total_sum * 0.05, 2)
-                cur.execute("UPDATE clients SET bonus_points = bonus_points + %s WHERE client_id = %s", (bonus_added, client_id))
                 cur.execute("SELECT bonus_points FROM clients WHERE client_id = %s", (client_id,))
                 bonus_after = float((cur.fetchone() or {}).get('bonus_points') or 0)
 
@@ -2825,14 +2997,19 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     'client_id': client_id,
                     'client': {
                         'client_id': client_id,
-                        'bonus_before': int(round(bonus_before)),
-                        'bonus_after': int(round(bonus_after)),
+                        'bonus_before': round(bonus_before, 2),
+                        'bonus_after': round(bonus_after, 2),
                     },
                     'order': order_summary,
                     'items': inserted_items,
                     'sync': get_sync_state(),
                 })
             except Exception as e:
+                try:
+                    conn.rollback()
+                    conn.close()
+                except Exception:
+                    pass
                 self.send_json({'ok': False, 'error': str(e)}, status=500)
             return
 
@@ -3136,19 +3313,32 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 for it in items_payload:
                     b_row = None
                     if it.get('code'):
-                        cur.execute("SELECT bouquet_id, name, price FROM bouquets WHERE slug = %s LIMIT 1", (it['code'],))
+                        cur.execute("SELECT bouquet_id, name, price, stock_qty, is_active FROM bouquets WHERE slug = %s LIMIT 1", (it['code'],))
                         b_row = cur.fetchone()
                     if not b_row and it.get('bouquet_id'):
-                        cur.execute("SELECT bouquet_id, name, price FROM bouquets WHERE bouquet_id = %s LIMIT 1", (int(it['bouquet_id']),))
+                        cur.execute("SELECT bouquet_id, name, price, stock_qty, is_active FROM bouquets WHERE bouquet_id = %s LIMIT 1", (int(it['bouquet_id']),))
                         b_row = cur.fetchone()
                     if not b_row:
-                        cur.execute("SELECT bouquet_id, name, price FROM bouquets ORDER BY bouquet_id ASC LIMIT 1")
+                        cur.execute("SELECT bouquet_id, name, price, stock_qty, is_active FROM bouquets ORDER BY bouquet_id ASC LIMIT 1")
                         b_row = cur.fetchone()
 
                     sc = size_map.get(str(it.get('size') or 'M'), 'M')
                     qty = max(1, int(it.get('qty') or 1))
+                    available = int((b_row or {}).get('stock_qty') or 0)
+                    if not b_row or int(b_row.get('is_active') or 0) != 1 or available < qty:
+                        conn.rollback()
+                        cur.close()
+                        conn.close()
+                        self.send_json({
+                            'ok': False,
+                            'error': f"Недостаточно букетов «{(b_row or {}).get('name') or 'Букет'}» на складе: осталось {available} шт.",
+                        }, status=409)
+                        return
                     mult = 0.80 if sc == 'S' else (1.35 if sc == 'L' else 1.00)
-                    u_price = round(float(b_row['price']) * mult, 2)
+                    cur.execute("SELECT fn_price_by_size(%s, %s) AS size_price", (b_row['bouquet_id'], sc))
+                    u_price = float((cur.fetchone() or {}).get('size_price') or 0)
+                    if u_price <= 0:
+                        u_price = round(float(b_row['price']) * mult, 2)
                     line_total = round(u_price * qty, 2)
                     cur.execute(
                         """INSERT INTO order_items
@@ -3182,18 +3372,31 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 cur = conn.cursor()
                 b_row = None
                 if data.get('code'):
-                    cur.execute("SELECT bouquet_id, name, price FROM bouquets WHERE slug = %s LIMIT 1", (data['code'],))
+                    cur.execute("SELECT bouquet_id, name, price, stock_qty, is_active FROM bouquets WHERE slug = %s LIMIT 1", (data['code'],))
                     b_row = cur.fetchone()
                 if not b_row and data.get('bouquet_id'):
-                    cur.execute("SELECT bouquet_id, name, price FROM bouquets WHERE bouquet_id = %s LIMIT 1", (int(data['bouquet_id']),))
+                    cur.execute("SELECT bouquet_id, name, price, stock_qty, is_active FROM bouquets WHERE bouquet_id = %s LIMIT 1", (int(data['bouquet_id']),))
                     b_row = cur.fetchone()
                 if not b_row:
-                    cur.execute("SELECT bouquet_id, name, price FROM bouquets ORDER BY bouquet_id ASC LIMIT 1")
+                    cur.execute("SELECT bouquet_id, name, price, stock_qty, is_active FROM bouquets ORDER BY bouquet_id ASC LIMIT 1")
                     b_row = cur.fetchone()
 
                 bouquet_id = b_row['bouquet_id']
+                available = int(b_row.get('stock_qty') or 0)
+                if int(b_row.get('is_active') or 0) != 1 or available < qty:
+                    conn.rollback()
+                    cur.close()
+                    conn.close()
+                    self.send_json({
+                        'ok': False,
+                        'error': f"Недостаточно букетов «{b_row['name']}» на складе: осталось {available} шт.",
+                    }, status=409)
+                    return
                 mult = 0.80 if size_code == 'S' else (1.35 if size_code == 'L' else 1.00)
-                u_price = round(float(b_row['price']) * mult, 2)
+                cur.execute("SELECT fn_price_by_size(%s, %s) AS size_price", (bouquet_id, size_code))
+                u_price = float((cur.fetchone() or {}).get('size_price') or 0)
+                if u_price <= 0:
+                    u_price = round(float(b_row['price']) * mult, 2)
                 line_total = round(u_price * qty, 2)
                 cur.execute(
                     """INSERT INTO order_items
@@ -3300,7 +3503,14 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self.send_json({'ok': True, 'bouquet_id': new_id, 'sync': get_sync_state()})
             except Exception as e:
-                self.send_json({'ok': False, 'error': str(e)}, status=500)
+                try:
+                    conn.rollback()
+                    conn.close()
+                except Exception:
+                    pass
+                message = describe_db_error(e)
+                friendly = message.startswith('Цена букета') or message.startswith('Остаток') or message.startswith('Букет с таким')
+                self.send_json({'ok': False, 'error': message}, status=400 if friendly else 500)
             return
 
         # 7. Создание клиента: POST /api/admin/clients
@@ -3335,7 +3545,7 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': str(e)}, status=500)
             return
 
-        # 8. Демонстрация триггеров (выполняется в транзакции и откатывается)
+        # 8. Проверка триггеров: реальный SQL в транзакции с откатом
         if path == '/api/admin/db-demo/trigger':
             user = self.require_auth(roles=('admin',))
             if not user:
@@ -3346,6 +3556,23 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
             try:
                 if DB_ENGINE == 'mysql':
                     conn.autocommit(False)
+
+                def order_totals(order_id):
+                    cur.execute("SELECT subtotal, delivery_fee, total FROM orders WHERE order_id = %s", (order_id,))
+                    row = cur.fetchone() or {}
+                    return {
+                        'subtotal': round(float(row.get('subtotal') or 0), 2),
+                        'delivery_fee': round(float(row.get('delivery_fee') or 0), 2),
+                        'total': round(float(row.get('total') or 0), 2),
+                    }
+
+                def client_bonus(client_id):
+                    cur.execute("SELECT bonus_points FROM clients WHERE client_id = %s", (client_id,))
+                    return round(float((cur.fetchone() or {}).get('bonus_points') or 0), 2)
+
+                def bouquet_stock(bouquet_id):
+                    cur.execute("SELECT stock_qty FROM bouquets WHERE bouquet_id = %s", (bouquet_id,))
+                    return int((cur.fetchone() or {}).get('stock_qty') or 0)
 
                 if trigger == 'order_item_insert':
                     cur.execute(
@@ -3361,14 +3588,13 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     bouquet = cur.fetchone()
                     if not order or not bouquet:
                         conn.rollback()
-                        self.send_json({'ok': False, 'error': 'Нет заказа или букета для проверки'}, status=400)
+                        self.send_json({'ok': False, 'error': 'Нет заказа или букета с остатком для проверки'}, status=400)
                         return
-                    cur.execute("SELECT bonus_points FROM clients WHERE client_id = %s", (order['client_id'],))
-                    bonus_before = float((cur.fetchone() or {}).get('bonus_points') or 0)
                     before = {
-                        'order': {k: float(order.get(k) or 0) if k in ('subtotal', 'delivery_fee', 'total') else order.get(k) for k in ('order_id', 'subtotal', 'delivery_fee', 'total')},
+                        'order': {'order_id': order['order_id'], **order_totals(order['order_id'])},
                         'stock_qty': int(bouquet.get('stock_qty') or 0),
-                        'bonus_points': round(bonus_before, 2),
+                        'bonus_points': client_bonus(order['client_id']),
+                        'qty': 1,
                     }
                     price = float(bouquet.get('price') or 0)
                     cur.execute(
@@ -3377,16 +3603,11 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                            VALUES (%s, %s, 'M', %s, %s, 1, %s)""",
                         (order['order_id'], bouquet['bouquet_id'], bouquet['name'], price, price),
                     )
-                    cur.execute("SELECT subtotal, delivery_fee, total FROM orders WHERE order_id = %s", (order['order_id'],))
-                    after_order = cur.fetchone() or {}
-                    cur.execute("SELECT stock_qty FROM bouquets WHERE bouquet_id = %s", (bouquet['bouquet_id'],))
-                    stock_after = int((cur.fetchone() or {}).get('stock_qty') or 0)
-                    cur.execute("SELECT bonus_points FROM clients WHERE client_id = %s", (order['client_id'],))
-                    bonus_after = float((cur.fetchone() or {}).get('bonus_points') or 0)
                     after = {
-                        'order': {k: float(after_order.get(k) or 0) for k in ('subtotal', 'delivery_fee', 'total')},
-                        'stock_qty': stock_after,
-                        'bonus_points': round(bonus_after, 2),
+                        'order': {'order_id': order['order_id'], **order_totals(order['order_id'])},
+                        'stock_qty': bouquet_stock(bouquet['bouquet_id']),
+                        'bonus_points': client_bonus(order['client_id']),
+                        'qty': 1,
                     }
                     conn.rollback()
                     self.send_json({
@@ -3396,12 +3617,115 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                         'before': before,
                         'after': after,
                         'message': (
-                            f"Добавлена позиция «{bouquet['name']}». Триггер пересчитал сумму заказа "
-                            f"({before['order']['total']:.2f} → {after['order']['total']:.2f} BYN), "
+                            f"В заказ #{order['order_id']} добавлена позиция «{bouquet['name']}» (1 шт.). "
+                            f"Триггер пересчитал сумму заказа ({before['order']['total']:.2f} → {after['order']['total']:.2f} BYN), "
                             f"списал остаток ({before['stock_qty']} → {after['stock_qty']}) и начислил бонусы "
                             f"({before['bonus_points']:.2f} → {after['bonus_points']:.2f}). Изменения отменены."
                         ),
-                        'sql': 'INSERT INTO order_items (...) VALUES (...); -- затем откат',
+                        'sql': (
+                            "INSERT INTO order_items (order_id, bouquet_id, size_code, bouquet_title, unit_price, qty, line_total)\n"
+                            f"VALUES ({order['order_id']}, {bouquet['bouquet_id']}, 'M', '{bouquet['name']}', {price:.2f}, 1, {price:.2f});\n-- затем ROLLBACK;"
+                        ),
+                    })
+                    return
+
+                if trigger == 'order_item_update':
+                    cur.execute(
+                        """SELECT oi.order_item_id, oi.order_id, oi.bouquet_id, oi.unit_price, oi.qty, oi.line_total,
+                                  b.name, b.stock_qty, o.client_id
+                             FROM order_items oi
+                             JOIN bouquets b ON b.bouquet_id = oi.bouquet_id
+                             JOIN orders o ON o.order_id = oi.order_id
+                            WHERE b.stock_qty > 0
+                            ORDER BY oi.order_item_id DESC LIMIT 1"""
+                    )
+                    item = cur.fetchone()
+                    if not item:
+                        conn.rollback()
+                        self.send_json({'ok': False, 'error': 'Нет позиции заказа с доступным остатком'}, status=400)
+                        return
+                    old_qty = int(item['qty'] or 1)
+                    new_qty = old_qty + 1
+                    new_line = round(float(item['unit_price'] or 0) * new_qty, 2)
+                    before = {
+                        'qty': old_qty,
+                        'order': {'order_id': item['order_id'], **order_totals(item['order_id'])},
+                        'stock_qty': int(item['stock_qty'] or 0),
+                        'bonus_points': client_bonus(item['client_id']),
+                    }
+                    cur.execute(
+                        "UPDATE order_items SET qty = %s, line_total = %s WHERE order_item_id = %s",
+                        (new_qty, new_line, item['order_item_id']),
+                    )
+                    after = {
+                        'qty': new_qty,
+                        'order': {'order_id': item['order_id'], **order_totals(item['order_id'])},
+                        'stock_qty': bouquet_stock(item['bouquet_id']),
+                        'bonus_points': client_bonus(item['client_id']),
+                    }
+                    conn.rollback()
+                    self.send_json({
+                        'ok': True,
+                        'trigger': 'trg_order_items_au',
+                        'title': 'Изменение позиции заказа',
+                        'before': before,
+                        'after': after,
+                        'message': (
+                            f"В заказе #{item['order_id']} количество букета «{item['name']}» изменено "
+                            f"({old_qty} → {new_qty} шт.). Триггер пересчитал заказ "
+                            f"({before['order']['total']:.2f} → {after['order']['total']:.2f} BYN), "
+                            f"скорректировал остаток ({before['stock_qty']} → {after['stock_qty']}) и бонусы "
+                            f"({before['bonus_points']:.2f} → {after['bonus_points']:.2f}). Изменения отменены."
+                        ),
+                        'sql': (
+                            f"UPDATE order_items SET qty = {new_qty}, line_total = {new_line:.2f}\n"
+                            f" WHERE order_item_id = {item['order_item_id']};\n-- затем ROLLBACK;"
+                        ),
+                    })
+                    return
+
+                if trigger == 'order_item_delete':
+                    cur.execute(
+                        """SELECT oi.order_item_id, oi.order_id, oi.bouquet_id, oi.qty, oi.line_total,
+                                  b.name, b.stock_qty, o.client_id
+                             FROM order_items oi
+                             JOIN bouquets b ON b.bouquet_id = oi.bouquet_id
+                             JOIN orders o ON o.order_id = oi.order_id
+                            ORDER BY oi.order_item_id DESC LIMIT 1"""
+                    )
+                    item = cur.fetchone()
+                    if not item:
+                        conn.rollback()
+                        self.send_json({'ok': False, 'error': 'Нет позиции заказа для проверки'}, status=400)
+                        return
+                    before = {
+                        'qty': int(item['qty'] or 1),
+                        'order': {'order_id': item['order_id'], **order_totals(item['order_id'])},
+                        'stock_qty': int(item['stock_qty'] or 0),
+                        'bonus_points': client_bonus(item['client_id']),
+                    }
+                    cur.execute("DELETE FROM order_items WHERE order_item_id = %s", (item['order_item_id'],))
+                    after = {
+                        'qty': 0,
+                        'order': {'order_id': item['order_id'], **order_totals(item['order_id'])},
+                        'stock_qty': bouquet_stock(item['bouquet_id']),
+                        'bonus_points': client_bonus(item['client_id']),
+                    }
+                    conn.rollback()
+                    self.send_json({
+                        'ok': True,
+                        'trigger': 'trg_order_items_ad',
+                        'title': 'Удаление позиции заказа',
+                        'before': before,
+                        'after': after,
+                        'message': (
+                            f"Из заказа #{item['order_id']} удалена позиция «{item['name']}» "
+                            f"({item['qty']} шт.). Триггер вернул букет на склад "
+                            f"({before['stock_qty']} → {after['stock_qty']}), пересчитал заказ "
+                            f"({before['order']['total']:.2f} → {after['order']['total']:.2f} BYN) и списал бонусы "
+                            f"({before['bonus_points']:.2f} → {after['bonus_points']:.2f}). Изменения отменены."
+                        ),
+                        'sql': f"DELETE FROM order_items WHERE order_item_id = {item['order_item_id']};\n-- затем ROLLBACK;",
                     })
                     return
 
@@ -3442,7 +3766,7 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                             f"Статус заказа {order['order_number']} изменён с «{order['status']}» на «{next_status}». "
                             f"Триггер автоматически добавил запись в историю ({history_before} → {history_after}). Изменения отменены."
                         ),
-                        'sql': 'UPDATE orders SET status = ... WHERE order_id = ...; -- затем откат',
+                        'sql': f"UPDATE orders SET status = '{next_status}' WHERE order_id = {order['order_id']};\n-- затем ROLLBACK;",
                     })
                     return
 
@@ -3478,7 +3802,7 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                             f"Попытка установить цену букета «{bouquet['name']}» в 0. "
                             + (f"Триггер запретил изменение: {error_text}. Изменения отменены." if blocked else 'Триггер не сработал.')
                         ),
-                        'sql': 'UPDATE bouquets SET price = 0 WHERE bouquet_id = ...; -- затем откат',
+                        'sql': f"UPDATE bouquets SET price = 0 WHERE bouquet_id = {bouquet['bouquet_id']};\n-- затем ROLLBACK;",
                     })
                     return
 
@@ -3515,7 +3839,7 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
 
                 if procedure == 'sp_add_order':
                     cur.execute(
-                        "SELECT bouquet_id, name, price FROM bouquets WHERE is_active = 1 ORDER BY bouquet_id ASC LIMIT 1"
+                        "SELECT bouquet_id, name, price, stock_qty FROM bouquets WHERE is_active = 1 ORDER BY bouquet_id ASC LIMIT 1"
                     )
                     bouquet = cur.fetchone()
                     if not bouquet:
@@ -3525,10 +3849,16 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     full_name = (data.get('full_name') or 'Клиент для проверки').strip()
                     phone = (data.get('phone') or '+375 29 777-00-11').strip()
                     address = (data.get('address') or 'Минск, ул. Проверочная, 1').strip()
-                    size_code = (data.get('size') or 'M')[:1].upper()
-                    if size_code not in ('S', 'M', 'L'):
-                        size_code = 'M'
+                    size_code = normalize_size_code(data.get('size'))
                     qty = max(1, int(data.get('qty') or 1))
+                    stock_before = int(bouquet.get('stock_qty') or 0)
+                    if stock_before < qty:
+                        conn.rollback()
+                        self.send_json({
+                            'ok': False,
+                            'error': f"Недостаточно букетов «{bouquet['name']}» для процедуры: осталось {stock_before} шт.",
+                        }, status=409)
+                        return
                     if DB_ENGINE == 'mysql':
                         cur.execute(
                             "CALL sp_add_order(%s, %s, %s, 'courier', 'card', %s, %s, %s, %s)",
@@ -3558,12 +3888,11 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                         )
                         order_id = cur.lastrowid
                         cur.execute(
-                            "SELECT price_mult FROM bouquet_sizes WHERE bouquet_id = %s AND size_code = %s LIMIT 1",
+                            "SELECT fn_price_by_size(%s, %s) AS unit_price",
                             (bouquet['bouquet_id'], size_code),
                         )
-                        mult_row = cur.fetchone()
-                        mult = float((mult_row or {}).get('price_mult') or 1.0)
-                        unit_price = round(float(bouquet['price']) * mult, 2)
+                        price_row = cur.fetchone() or {}
+                        unit_price = round(float(price_row.get('unit_price') or bouquet['price'] or 0), 2)
                         cur.execute(
                             """INSERT INTO order_items
                                (order_id, bouquet_id, size_code, bouquet_title, unit_price, qty, line_total)
@@ -3572,14 +3901,25 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                         )
                         cur.execute("SELECT * FROM v_order_details WHERE order_id = %s", (order_id,))
                         rows = cur.fetchall()
+                        cur.execute("SELECT stock_qty FROM bouquets WHERE bouquet_id = %s", (bouquet['bouquet_id'],))
+                        stock_after = int((cur.fetchone() or {}).get('stock_qty') or 0)
+                    if DB_ENGINE == 'mysql':
+                        cur.execute("SELECT stock_qty FROM bouquets WHERE bouquet_id = %s", (bouquet['bouquet_id'],))
+                        stock_after = int((cur.fetchone() or {}).get('stock_qty') or 0)
                     conn.rollback()
                     self.send_json({
                         'ok': True,
                         'procedure': 'sp_add_order',
                         'title': 'Быстрое создание заказа',
                         'rows': rows,
-                        'message': 'Процедура создала клиента, заказ и позицию, рассчитала цену по размеру. Изменения отменены.',
-                        'sql': "CALL sp_add_order('...', '+375...', '...', 'courier', 'card', '...', 1, 'M', 1); -- затем откат",
+                        'message': (
+                            f'Процедура создала клиента, заказ и позицию, рассчитала цену функцией fn_price_by_size, '
+                            f'а триггеры пересчитали итог и списали остаток ({stock_before} → {stock_after}). Изменения отменены.'
+                        ),
+                        'sql': (
+                            f"CALL sp_add_order('{full_name}', '{phone}', '{address}', 'courier', 'card', "
+                            f"'Проверка процедуры', {bouquet['bouquet_id']}, '{size_code}', {qty});\n-- затем ROLLBACK;"
+                        ),
                     })
                     return
 
@@ -3789,13 +4129,31 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
             try:
                 conn = get_db()
                 cur = conn.cursor()
-                cur.execute("SELECT unit_price FROM order_items WHERE order_item_id = %s AND order_id = %s", (item_id, order_id))
+                cur.execute("SELECT unit_price, qty, bouquet_id FROM order_items WHERE order_item_id = %s AND order_id = %s", (item_id, order_id))
                 row = cur.fetchone()
                 if not row:
                     cur.close()
                     conn.close()
                     self.send_json({'ok': False, 'error': 'Позиция не найдена'}, status=404)
                     return
+                if qty > int(row['qty'] or 1):
+                    extra = qty - int(row['qty'] or 1)
+                    cur.execute(
+                        """SELECT b.name, b.stock_qty, b.is_active
+                             FROM bouquets b WHERE b.bouquet_id = %s""",
+                        (row['bouquet_id'],),
+                    )
+                    b_row = cur.fetchone() or {}
+                    available = int(b_row.get('stock_qty') or 0)
+                    if int(b_row.get('is_active') or 0) != 1 or available < extra:
+                        conn.rollback()
+                        cur.close()
+                        conn.close()
+                        self.send_json({
+                            'ok': False,
+                            'error': f"Недостаточно букетов «{b_row.get('name') or 'Букет'}» на складе для увеличения количества: осталось {available} шт.",
+                        }, status=409)
+                        return
                 line_total = round(float(row['unit_price']) * qty, 2)
                 cur.execute(
                     "UPDATE order_items SET qty = %s, line_total = %s WHERE order_item_id = %s",
@@ -3984,7 +4342,14 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self.send_json({'ok': True, 'sync': get_sync_state()})
             except Exception as e:
-                self.send_json({'ok': False, 'error': str(e)}, status=500)
+                try:
+                    conn.rollback()
+                    conn.close()
+                except Exception:
+                    pass
+                message = describe_db_error(e)
+                friendly = message.startswith('Цена букета') or message.startswith('Остаток') or message.startswith('Букет с таким')
+                self.send_json({'ok': False, 'error': message}, status=400 if friendly else 500)
             return
 
         # 4. Обновление клиента: PATCH /api/admin/clients/<id>

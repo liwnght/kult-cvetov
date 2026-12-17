@@ -689,6 +689,7 @@ pre {
 .db-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .db-result-wrap { min-height: 80px; }
 .db-result { padding: 12px 14px; border: 1px solid #ece4dc; border-radius: 12px; background: #fdfbf8; }
+.db-result-slot + .db-result-slot { margin-top: 12px; }
 .db-result h3 { margin: 0 0 6px; font-size: 14px; }
 .db-result p { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .db-result__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }

@@ -1277,21 +1277,35 @@ function renderDatabase() {
   const d = state.data.database;
   if (!d) return;
   const engine = d.engine === 'mysql' ? 'MySQL' : 'SQLite';
-  const triggerDemoKeys = { trg_order_items_ai: 'order_item_insert', trg_orders_status_au: 'order_status', trg_bouquets_bu: 'price_guard' };
+  const triggerDemoKeys = {
+    trg_order_items_ai: 'order_item_insert',
+    trg_order_items_au: 'order_item_update',
+    trg_order_items_ad: 'order_item_delete',
+    trg_orders_status_au: 'order_status',
+    trg_bouquets_bu: 'price_guard'
+  };
+  const realTriggers = Object.fromEntries((d.db_triggers || []).map((t) => [t.name, t]));
   const tables = (d.tables || []).map((t) => `<tr><td>${escapeHtml(t.name)}</td><td class="t-right">${t.rows == null ? '—' : fmtInt(t.rows)}</td></tr>`).join('');
   const roles = (d.roles || []).map((r) => `<tr><td><strong>${escapeHtml(r.role)}</strong><span class="cell-sub">${escapeHtml(r.login)}</span></td><td>${escapeHtml(r.rights)}</td></tr>`).join('');
   const triggers = (d.triggers || []).map((t) => {
     const key = triggerDemoKeys[t.name];
-    return `<div class="db-item"><div><strong>${escapeHtml(t.title || 'Автоматическое правило')}</strong><span class="muted">${escapeHtml(t.event)}</span><p>${escapeHtml(t.description)}</p></div>${key ? `<button class="btn btn--ghost" data-db-trigger="${key}">Показать</button>` : ''}</div>`;
+    const real = realTriggers[t.name] || {};
+    const meta = [real.action_timing, real.event_name, real.table_name].filter(Boolean).join(' · ') || t.event;
+    const sqlBlock = real.sql
+      ? `<details class="db-sql"><summary>SQL триггера в базе</summary><code>${escapeHtml(real.sql)}</code></details>`
+      : '';
+    return `<div class="db-item"><div><strong>${escapeHtml(t.title || 'Автоматическое правило')}</strong><span class="muted">${escapeHtml(meta)}</span><p>${escapeHtml(t.description)}</p>${sqlBlock}</div>${key ? `<button class="btn btn--ghost" data-db-trigger="${key}">Проверить</button>` : ''}</div>`;
   }).join('');
   const procedures = (d.procedures || []).map((p) => `<div class="db-item"><div><strong>${escapeHtml(p.title || 'Хранимая процедура')}</strong><span class="muted">${escapeHtml(p.params)}</span><p>${escapeHtml(p.description)}</p></div><button class="btn btn--ghost" data-db-procedure="${escapeHtml(p.name)}">Выполнить</button></div>`).join('');
   const functions = (d.functions || []).map((f) => `<div class="db-item"><div><strong>${escapeHtml(f.title || 'Функция')}</strong><p>${escapeHtml(f.description)}</p></div></div>`).join('');
+  const stock = d.stock || {};
+  const viewCount = d.view_count == null ? (d.views || []).length : d.view_count;
   $('#content').innerHTML = `
-    <div class="page-head"><div><h2>База данных: ${engine}</h2><p>Здесь можно проверить автоматические правила и операции с данными. Изменения отменяются, данные магазина не меняются.</p></div><div class="page-head__actions"><button class="btn btn--ghost" data-action="refresh">Обновить</button></div></div>
+    <div class="page-head"><div><h2>База данных: ${engine}</h2><p>Вкладка работает с настоящей базой: триггеры, процедуры и функции выполняются на сервере. Контрольные запуски идут в транзакции и отменяются, а рабочие изменения из разделов «Заказы» и «Букеты» сохраняются и сразу видны на сайте. Остаток на складе: ${fmtInt(stock.total || 0)} шт. у ${fmtInt(stock.active_bouquets || 0)} букетов.</p></div><div class="page-head__actions"><button class="btn btn--ghost" data-action="refresh">Обновить</button></div></div>
     <div class="stats-grid">
       ${statCard('СУБД', engine, 'движок базы данных', 'stat--accent')}
       ${statCard('Таблиц', fmtInt(d.table_count), 'в текущей схеме')}
-      ${statCard('Триггеров', fmtInt((d.triggers || []).length), 'автоматические правила')}
+      ${statCard('Триггеров', fmtInt((d.db_triggers || d.triggers || []).length), 'реально созданы в БД')}
       ${statCard('Процедур', fmtInt((d.procedures || []).length), 'хранимые сценарии')}
     </div>
     <div class="grid-2">
@@ -1303,11 +1317,12 @@ function renderDatabase() {
       <section class="panel">
         <div class="panel__head"><h2>Таблицы</h2><span class="muted">записей в каждой</span></div>
         <div class="table-wrap db-tables"><table><thead><tr><th>Таблица</th><th class="t-right">Записей</th></tr></thead><tbody>${tables}</tbody></table></div>
+        <p class="muted">Представлений в схеме: ${fmtInt(viewCount)}. Остатки букетов хранятся в поле stock_qty и меняются триггерами при каждой позиции заказа.</p>
       </section>
     </div>
     <div class="grid-2">
       <section class="panel">
-        <div class="panel__head"><h2>Триггеры</h2><span class="muted">нажмите «Показать»</span></div>
+        <div class="panel__head"><h2>Триггеры</h2><span class="muted">нажмите «Проверить»</span></div>
         <div class="db-list">${triggers}</div>
       </section>
       <section class="panel">
@@ -1318,16 +1333,16 @@ function renderDatabase() {
       </section>
     </div>
     <section class="panel">
-      <div class="panel__head"><h2>Добавление, изменение и удаление</h2><span class="muted">проверка операций с данными</span></div>
+      <div class="panel__head"><h2>Добавление, изменение и удаление</h2><span class="muted">реальные операции в транзакции</span></div>
       <div class="db-actions">
         <button class="btn btn--accent" data-db-crud="insert">Добавить</button>
         <button class="btn btn--accent" data-db-crud="update">Изменить</button>
         <button class="btn btn--accent" data-db-crud="delete">Удалить</button>
       </div>
-      <div id="dbCrudResult" class="db-result-wrap"><div class="empty">Выберите операцию. Все изменения будут отменены.</div></div>
+      <div id="dbCrudResult" class="db-result-wrap"><div class="empty">Выберите операцию. Записи создаются и отменяются в реальной транзакции.</div></div>
     </section>
     <div class="grid-2">
-      <section class="panel"><div class="panel__head"><h2>Результат работы триггера</h2></div><div id="dbTriggerResult" class="db-result-wrap"><div class="empty">Выберите триггер.</div></div></section>
+      <section class="panel"><div class="panel__head"><h2>Результат работы триггера</h2></div><div id="dbTriggerResult" class="db-result-wrap"><div class="empty">Выберите триггер для контрольного запуска.</div></div></section>
       <section class="panel"><div class="panel__head"><h2>Результат работы процедуры</h2></div><div id="dbProcedureResult" class="db-result-wrap"><div class="empty">Выберите процедуру.</div></div></section>
     </div>`;
 }
@@ -1357,13 +1372,17 @@ async function runDbProcedure(name) {
 }
 async function runDbCrud(action) {
   const box = $('#dbCrudResult');
-  if (box) box.innerHTML = loading('Выполняется операция…');
+  if (box && box.querySelector('.empty')) box.innerHTML = '';
+  const slot = document.createElement('div');
+  slot.className = 'db-result-slot';
+  slot.innerHTML = loading('Выполняется операция…');
+  if (box) box.appendChild(slot);
   try {
     const data = await api('/db-demo/crud', { method: 'POST', body: JSON.stringify({ action }) });
-    if (box) box.innerHTML = dbDemoResult(data);
-    toast('Операция выполнена и отменена');
+    slot.innerHTML = dbDemoResult(data);
+    toast('Операция выполнена в транзакции и отменена');
   } catch (err) {
-    if (box) box.innerHTML = errorPanel(err.message);
+    slot.innerHTML = errorPanel(err.message);
     toast(err.message, 'error');
   }
 }

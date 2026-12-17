@@ -1356,27 +1356,32 @@ function makeOrderNumber() {
 async function submitOrderToDb(payload) {
   const headers = { 'Content-Type': 'application/json' };
   if (state.clientToken) headers.Authorization = `Bearer ${state.clientToken}`;
+  let response;
   try {
-    const response = await fetch('/api/order', {
+    response = await fetch('/api/order', {
       method: 'POST',
       headers,
       body: JSON.stringify(payload)
     });
-    if (response.status === 401) {
-      let data = null;
-      try { data = await response.json(); } catch (error) { data = null; }
-      const authError = new Error((data && data.error) || 'Требуется вход в личный кабинет');
-      authError.status = 401;
-      authError.data = data;
-      throw authError;
-    }
-    if (!response.ok) return null;
-    const data = await response.json();
-    return data && data.ok ? data : null;
-  } catch (error) {
-    if (error && error.status === 401) throw error;
+  } catch (networkError) {
+    /* Сервер базы недоступен (сайт открыт без него) — оформляем локально. */
     return null;
   }
+  let data = null;
+  try { data = await response.json(); } catch (error) { data = null; }
+  if (response.status === 401) {
+    const authError = new Error((data && data.error) || 'Требуется вход в личный кабинет');
+    authError.status = 401;
+    authError.data = data;
+    throw authError;
+  }
+  if (!response.ok) {
+    const serverError = new Error((data && data.error) || 'Не удалось сохранить заказ в базе данных');
+    serverError.status = response.status;
+    serverError.data = data;
+    throw serverError;
+  }
+  return data && data.ok ? data : null;
 }
 
 /* Текст о том, как заказ изменил значения в базе (остатки и бонусы). */
@@ -1418,7 +1423,8 @@ function setupForms() {
           requireClientForOrder({ type: 'delivery' }, 'Сессия истекла — войдите снова, чтобы отправить заявку.');
           return;
         }
-        throw error;
+        showToast(error && error.message ? error.message : 'Не удалось сохранить заявку — попробуйте ещё раз', 'error');
+        return;
       }
 
       const number = saved && saved.order_no ? saved.order_no : makeOrderNumber();
@@ -1486,7 +1492,8 @@ function setupForms() {
           requireClientForOrder({ type: 'checkout' }, 'Сессия истекла — войдите снова, чтобы завершить оформление заказа.');
           return;
         }
-        throw error;
+        showToast(error && error.message ? error.message : 'Не удалось сохранить заказ — попробуйте ещё раз', 'error');
+        return;
       }
 
       if (submitButton) submitButton.disabled = false;
