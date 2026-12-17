@@ -1,0 +1,334 @@
+@charset "UTF-8";
+/* ============================================================
+   Культ цветов — анимации панели администратора/менеджера.
+   Подключается после admin.css и только дополняет его.
+   ============================================================ */
+
+:root {
+  --m-ease: cubic-bezier(.22, .75, .22, 1);
+  --m-spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* ---------- вход в панель ---------- */
+.login-bg {
+  animation: loginBgDrift 26s ease-in-out infinite alternate;
+}
+@keyframes loginBgDrift {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.08) translate3d(-1.2%, -1%, 0); }
+}
+.login-card {
+  animation: loginCardIn .58s var(--m-ease) backwards;
+}
+@keyframes loginCardIn {
+  from { opacity: 0; transform: translateY(18px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+.login-error:not([hidden]) {
+  animation: loginErrorShake .38s var(--m-ease) both;
+}
+@keyframes loginErrorShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+
+/* ---------- появление рабочей области после входа ---------- */
+.app-view:not([hidden]) .sidebar {
+  animation: sidebarFade .45s var(--m-ease) backwards;
+}
+.app-view:not([hidden]) .topbar {
+  animation: topbarIn .45s var(--m-ease) backwards;
+}
+.app-view:not([hidden]) .content {
+  animation: contentFade .45s .06s var(--m-ease) backwards;
+}
+@keyframes sidebarFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes topbarIn {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes contentFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ---------- ripple ---------- */
+.motion-ripple-host {
+  overflow: hidden;
+}
+.motion-ripple {
+  position: absolute;
+  z-index: 0;
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .2;
+  pointer-events: none;
+  transform: scale(0);
+  animation: adminRipple .55s var(--m-ease) forwards;
+}
+@keyframes adminRipple {
+  0% { transform: scale(0); opacity: .24; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+/* ---------- кнопки ---------- */
+.btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition: background .18s ease, border-color .18s ease, color .18s ease,
+    transform .22s var(--m-ease), box-shadow .22s ease;
+}
+.btn::after {
+  content: "";
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: -70%;
+  width: 46%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .35), transparent);
+  transform: skewX(-18deg);
+  opacity: 0;
+}
+.btn:hover::after,
+.btn:focus-visible::after {
+  animation: adminSheen .72s var(--m-ease);
+}
+@keyframes adminSheen {
+  0% { left: -70%; opacity: 0; }
+  25% { opacity: .85; }
+  100% { left: 130%; opacity: 0; }
+}
+.btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 18px -13px rgba(46, 42, 50, .4);
+}
+.btn:active {
+  transform: translateY(0) scale(.96);
+  transition-duration: .07s;
+}
+.btn:disabled {
+  opacity: .62;
+  cursor: progress;
+  transform: none;
+  box-shadow: none;
+}
+.icon-btn {
+  position: relative;
+  overflow: hidden;
+  transition: color .18s ease, border-color .18s ease, background .18s ease, transform .22s var(--m-ease);
+}
+.icon-btn:hover {
+  transform: translateY(-1px);
+}
+.icon-btn:active {
+  transform: scale(.94);
+}
+.modal-close,
+.password-toggle {
+  transition: color .18s ease, background .18s ease, border-color .18s ease, transform .22s var(--m-ease);
+}
+.modal-close:hover {
+  transform: rotate(90deg);
+}
+.modal-close:active {
+  transform: rotate(90deg) scale(.9);
+}
+.password-toggle:active {
+  transform: translateY(-50%) scale(.9);
+}
+
+/* ---------- боковое меню ---------- */
+.sidebar .nav__item {
+  position: relative;
+  overflow: hidden;
+  transition: background .18s ease, color .18s ease, transform .22s var(--m-ease), box-shadow .22s ease;
+}
+.sidebar .nav__item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(.25);
+  transition: transform .3s var(--m-spring), opacity .2s ease;
+}
+.sidebar .nav__item.is-active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.sidebar .nav__item:hover {
+  transform: translateX(2px);
+}
+.sidebar .nav__item:active {
+  transform: translateX(1px) scale(.985);
+}
+.nav__icon {
+  transition: transform .28s var(--m-spring);
+}
+.nav__item:hover .nav__icon {
+  transform: scale(1.12) rotate(-4deg);
+}
+.nav__item.is-active .nav__icon {
+  transform: scale(1.08);
+}
+.nav__count {
+  transition: transform .28s var(--m-spring), background .25s ease, color .25s ease;
+}
+.nav__count.is-pulse {
+  animation: navCountPop .45s var(--m-spring);
+}
+@keyframes navCountPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+.brand__mark {
+  transition: transform .45s var(--m-spring);
+}
+.brand:hover .brand__mark {
+  transform: rotate(-6deg) scale(1.05);
+}
+
+/* ---------- карточки, панели, статистика ---------- */
+.stat {
+  transition: transform .3s var(--m-ease), box-shadow .3s var(--m-ease), border-color .3s ease;
+}
+.stat::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent), #d9aebb);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform .38s var(--m-ease);
+}
+.stat__value {
+  font-variant-numeric: tabular-nums;
+}
+.panel {
+  transition: box-shadow .3s ease, border-color .3s ease;
+}
+.db-item,
+.event,
+.cart-card {
+  transition: transform .25s var(--m-ease), border-color .25s ease, box-shadow .25s ease, background .25s ease;
+}
+tbody tr {
+  transition: background .16s ease;
+}
+.table-wrap {
+  transition: border-color .25s ease, box-shadow .25s ease;
+}
+
+/* ---------- появление контента при смене раздела ---------- */
+.motion-enter {
+  animation: adminContentIn .42s var(--m-ease) backwards;
+  animation-delay: calc(var(--i, 0) * 42ms);
+}
+@keyframes adminContentIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- графики и полосы ---------- */
+.bar-row__fill {
+  transform-origin: left center;
+}
+.chart__bar {
+  transform-origin: center bottom;
+}
+
+/* ---------- модальные окна и тосты ---------- */
+.modal-backdrop {
+  animation: adminBackdropIn .22s ease backwards;
+}
+.modal {
+  animation: adminModalIn .3s var(--m-ease) backwards;
+}
+@keyframes adminBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes adminModalIn {
+  from { opacity: 0; transform: translateY(14px) scale(.975); }
+  to { opacity: 1; transform: none; }
+}
+.toast {
+  animation: adminToastIn .28s var(--m-ease) backwards;
+}
+@keyframes adminToastIn {
+  from { opacity: 0; transform: translateX(14px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- нежная подсветка при наведении (только мышь) ---------- */
+@media (hover: hover) and (pointer: fine) {
+  .stat:hover {
+    transform: translateY(-3px);
+    border-color: #ecd9df;
+    box-shadow: 0 18px 34px -24px rgba(46, 42, 50, .45);
+  }
+  .stat:hover::before {
+    transform: scaleX(1);
+  }
+  .panel:hover {
+    border-color: #eaded9;
+    box-shadow: 0 18px 38px -32px rgba(46, 42, 50, .4);
+  }
+  .db-item:hover,
+  .event:hover {
+    transform: translateX(2px);
+    border-color: #e2cfd7;
+    box-shadow: 0 10px 22px -18px rgba(46, 42, 50, .35);
+  }
+  .cart-card:hover {
+    border-color: #e2cfd7;
+  }
+  .table-wrap:hover {
+    border-color: #ddd4c9;
+    box-shadow: 0 14px 30px -26px rgba(46, 42, 50, .35);
+  }
+}
+
+/* ---------- адаптив и доступность ---------- */
+@media (max-width: 900px) {
+  .sidebar .nav__item:hover {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn::after {
+    display: none;
+  }
+  .btn:hover,
+  .icon-btn:hover,
+  .stat:hover,
+  .db-item:hover,
+  .event:hover,
+  .sidebar .nav__item:hover {
+    transform: none;
+  }
+  .modal-close:hover {
+    transform: none;
+  }
+  .login-bg {
+    animation: none;
+  }
+}

@@ -385,6 +385,7 @@ async function navigate(route, options = {}) {
   } catch (err) {
     if (!options.silent) $('#content').innerHTML = errorPanel(err.message || 'Не удалось загрузить данные');
   }
+  if (!options.silent && window.KultAdminMotion) window.KultAdminMotion.enterContent($('#content'));
   startAutoRefresh();
 }
 
