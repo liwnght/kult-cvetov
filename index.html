@@ -5,7 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Культ цветов — цветочная мастерская в Минске</title>
   <meta name="description" content="Авторские букеты из свежих сезонных цветов. Ручная сборка, подробный состав каждого букета, доставка по Минску и области за 2 часа.">
-  <meta name="theme-color" content="#f6faf6">
+  <meta name="theme-color" content="#fbf8f4" id="themeColorMeta">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('kult_theme_v1');
+        var theme = saved === 'dark' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        if (theme === 'dark') {
+          var meta = document.getElementById('themeColorMeta');
+          if (meta) meta.setAttribute('content', '#131016');
+        }
+      } catch (error) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
   <meta property="og:title" content="Культ цветов — цветочная мастерская">
   <meta property="og:description" content="Букеты, в которых есть характер. Свежие цветы, ручная сборка, бережная доставка по Беларуси.">
   <meta property="og:type" content="website">
@@ -22,12 +37,15 @@
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="preload" href="assets/fonts/golos-2.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/fonts/fonts.css?v=20261129f">
-  <link rel="stylesheet" href="css/style.css?v=20261217b">
-  <link rel="stylesheet" href="css/motion.css?v=20261217a">
+  <link rel="stylesheet" href="css/style.css?v=20261218a">
+  <link rel="stylesheet" href="css/motion.css?v=20261218a">
+  <link rel="stylesheet" href="css/theme.css?v=20261218a">
   <script>document.documentElement.classList.add('js');</script>
   <script src="js/data.js?v=f05acb8c" defer></script>
-  <script src="js/app.js?v=20261216b" defer></script>
+  <script src="js/app.js?v=20261218a" defer></script>
   <script src="js/motion.js?v=20261217a" defer></script>
+  <script src="js/theme.js?v=20261218a" defer></script>
+  <script src="js/rotators.js?v=20261218a" defer></script>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -94,6 +112,8 @@
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 21c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7"/></symbol>
     <symbol id="i-flower" viewBox="0 0 24 24"><path d="M12 12c-3.2 0-4.4-2-4.4-3.7C7.6 6.4 9 5 10.6 5c1 0 1.7.4 2.1 1 .4-.6 1.1-1 2.1-1C16.4 5 17.8 6.4 17.8 8.3c0 1.7-1.2 3.7-4.4 3.7Z"/><path d="M12 12c0 3.2-2 4.4-3.7 4.4-1.9 0-3.3-1.4-3.3-3 0-1 .4-1.7 1-2.1-.6-.4-1-1.1-1-2.1C5 7.4 6.4 6 8.3 6"/><path d="M12 12c3.2 0 4.4 2 4.4 3.7 0 1.9-1.4 3.3-3 3.3-1 0-1.7-.4-2.1-1"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 14.6A8.4 8.4 0 0 1 9.4 3.8 8.5 8.5 0 1 0 20.2 14.6Z"/></symbol>
   </svg>
 
   <div class="grain" aria-hidden="true"></div>
@@ -128,6 +148,10 @@
 
       <div class="header__actions">
         <a class="header__phone" href="tel:+375291234567">+375 29 123-45-67</a>
+        <button class="theme-toggle" id="themeToggle" type="button" data-theme-toggle aria-label="Включить тёмную тему" aria-pressed="false" title="Тёмная тема">
+          <svg class="icon theme-toggle__sun" aria-hidden="true"><use href="#i-sun"/></svg>
+          <svg class="icon theme-toggle__moon" aria-hidden="true"><use href="#i-moon"/></svg>
+        </button>
         <button class="account-button" id="accountButton" type="button" aria-label="Личный кабинет">
           <svg class="icon"><use href="#i-user"/></svg>
           <span class="account-button__text" id="accountButtonText">Войти</span>
@@ -147,6 +171,10 @@
       <button class="mobile-nav__link" type="button" data-tab="catalog">Каталог</button>
       <button class="mobile-nav__link" type="button" data-tab="delivery">Доставка</button>
       <button class="mobile-nav__link" type="button" id="mobileAccountButton">Личный кабинет</button>
+      <button class="mobile-nav__link mobile-nav__theme" type="button" data-theme-toggle aria-pressed="false">
+        <span>Тёмная тема</span>
+        <span class="theme-switch" aria-hidden="true"></span>
+      </button>
       <a class="mobile-nav__phone" href="tel:+375291234567">
         <svg class="icon"><use href="#i-phone"/></svg>
         +375 29 123-45-67
@@ -1224,7 +1252,12 @@
       </button>
       <p class="eyebrow">Личный кабинет</p>
       <h2 id="clientLoginTitle">Вход для клиента</h2>
-      <p>Войдите, чтобы видеть свои заказы, бонусы и быстрее оформлять покупки.</p>
+      <p id="clientLoginIntro">Войдите, чтобы видеть свои заказы, бонусы и быстрее оформлять покупки.</p>
+      <div class="auth-tabs" role="tablist" aria-label="Вход или регистрация">
+        <button class="auth-tab is-active" type="button" role="tab" id="authTabLogin" aria-selected="true" aria-controls="clientLoginForm" data-auth-tab="login">Вход</button>
+        <button class="auth-tab" type="button" role="tab" id="authTabRegister" aria-selected="false" aria-controls="clientRegisterForm" data-auth-tab="register" tabindex="-1">Регистрация</button>
+      </div>
+      <div class="login-notice" id="clientLoginNotice" role="status" hidden></div>
       <form class="form" id="clientLoginForm" novalidate>
         <label class="field">
           <span class="field__label">Логин</span>
@@ -1242,6 +1275,36 @@
         </div>
         <div class="login-error" id="clientLoginError" hidden></div>
         <button class="btn btn--primary btn--wide" type="submit">Войти</button>
+      </form>
+      <form class="form" id="clientRegisterForm" novalidate hidden>
+        <label class="field">
+          <span class="field__label">Имя и фамилия</span>
+          <input type="text" name="full_name" autocomplete="name" placeholder="Анна Петрова" required minlength="2" maxlength="140">
+        </label>
+        <label class="field">
+          <span class="field__label">Телефон</span>
+          <input type="tel" name="phone" autocomplete="tel" placeholder="+375 29 123-45-67" required>
+        </label>
+        <label class="field">
+          <span class="field__label">E-mail <span class="field__hint">— необязательно</span></span>
+          <input type="email" name="email" autocomplete="email" placeholder="anna@example.by">
+        </label>
+        <label class="field">
+          <span class="field__label">Логин</span>
+          <input type="text" name="login" autocomplete="username" placeholder="Латиница, цифры, от 3 символов" required minlength="3" maxlength="50">
+        </label>
+        <div class="field">
+          <label class="field__label" for="clientRegisterPassword">Пароль</label>
+          <div class="password-field">
+            <input id="clientRegisterPassword" type="password" name="password" autocomplete="new-password" placeholder="Не менее 6 символов" required minlength="6" maxlength="72">
+            <button class="password-toggle" type="button" data-toggle-password aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">
+              <svg class="password-toggle__show" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="password-toggle__hide" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.2 3.8M6.5 6.7C4 8.4 2.5 12 2.5 12s3.5 6 9.5 6c1.6 0 3-.4 4.3-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="login-error" id="clientRegisterError" hidden></div>
+        <button class="btn btn--primary btn--wide" type="submit">Зарегистрироваться</button>
       </form>
     </div>
   </dialog>

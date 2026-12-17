@@ -29,6 +29,7 @@ const state = {
 
 let toastTimer = null;
 let searchTimer = null;
+let pendingOrderIntent = null;
 
 /* ---------- live-интеграция с базой данных ---------- */
 const LIVE_SESSION_KEY = 'kult_live_session_v1';
@@ -83,6 +84,7 @@ async function loadCatalogFromDb() {
       if (typeof data.sync_rev === 'number') {
         siteSyncRev = data.sync_rev;
       }
+      window.dispatchEvent(new CustomEvent('kult:catalog-updated'));
       return true;
     }
   } catch (error) {
@@ -636,6 +638,7 @@ function openCart() {
 
 function openCheckout() {
   if (!state.cart.length) return;
+  if (!requireClientForOrder({ type: 'checkout' })) return;
   prefillCheckoutForm();
   const { total } = cartTotals();
   const summary = $('#checkoutSummary');
@@ -754,11 +757,92 @@ async function restoreClientCooldown() {
   } catch (error) { /* ignore */ }
 }
 
-function openClientLogin() {
+function isClientLoggedIn() {
+  return Boolean(state.client && state.clientToken);
+}
+
+function setAuthTab(mode) {
+  const dialog = $('#clientLoginDialog');
+  if (!dialog) return;
+  const isRegister = mode === 'register';
+  const loginForm = $('#clientLoginForm');
+  const registerForm = $('#clientRegisterForm');
+  if (loginForm) loginForm.hidden = isRegister;
+  if (registerForm) registerForm.hidden = !isRegister;
+
+  $$('[data-auth-tab]', dialog).forEach((tab) => {
+    const active = tab.dataset.authTab === (isRegister ? 'register' : 'login');
+    tab.classList.toggle('is-active', active);
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+  });
+
+  const title = $('#clientLoginTitle');
+  if (title) title.textContent = isRegister ? 'Регистрация клиента' : 'Вход для клиента';
+  const intro = $('#clientLoginIntro');
+  if (intro) {
+    intro.textContent = isRegister
+      ? 'Создайте личный кабинет — после регистрации сразу сможете оформлять заказы и копить бонусы.'
+      : 'Войдите, чтобы видеть свои заказы, бонусы и быстрее оформлять покупки.';
+  }
+
+  ['#clientLoginError', '#clientRegisterError'].forEach((selector) => {
+    const box = $(selector);
+    if (box) { box.hidden = true; box.textContent = ''; }
+  });
+}
+
+function openClientLogin(options = {}) {
+  const { mode = 'login', message = '' } = options;
   const error = $('#clientLoginError');
   if (error) { error.hidden = true; error.textContent = ''; }
+  const registerError = $('#clientRegisterError');
+  if (registerError) { registerError.hidden = true; registerError.textContent = ''; }
+  const notice = $('#clientLoginNotice');
+  if (notice) {
+    if (message) {
+      notice.hidden = false;
+      notice.textContent = message;
+    } else {
+      notice.hidden = true;
+      notice.textContent = '';
+    }
+  }
+  setAuthTab(mode);
   openDialog($('#clientLoginDialog'));
   restoreClientCooldown();
+}
+
+/* Оформлять заказ могут только зарегистрированные и вошедшие клиенты. */
+function requireClientForOrder(intent, message) {
+  if (isClientLoggedIn()) return true;
+  pendingOrderIntent = intent || null;
+  openClientLogin({
+    mode: 'login',
+    message: message || 'Оформление заказа доступно только зарегистрированным клиентам. Войдите в личный кабинет или зарегистрируйтесь — после этого заказ продолжится автоматически.'
+  });
+  return false;
+}
+
+function continuePendingOrder() {
+  const intent = pendingOrderIntent;
+  pendingOrderIntent = null;
+  if (!intent || !isClientLoggedIn()) return false;
+  if (intent.type === 'checkout') {
+    window.setTimeout(() => openCheckout(), 60);
+    return true;
+  }
+  if (intent.type === 'delivery') {
+    const form = $('#deliveryOrderForm');
+    if (form && !form.hidden) {
+      window.setTimeout(() => {
+        if (typeof form.requestSubmit === 'function') form.requestSubmit();
+        else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      }, 60);
+      return true;
+    }
+  }
+  return false;
 }
 
 function clientDate(value) {
@@ -838,6 +922,7 @@ async function openAccount() {
     openDialog($('#accountDialog'));
     await renderAccountDialog();
   } else {
+    pendingOrderIntent = null;
     openClientLogin();
   }
 }
@@ -941,13 +1026,19 @@ function setupClientAuth() {
           if (data.cooldown || response.status === 429) startClientCooldown(data.seconds_left || 30);
           throw new Error(data.error || 'Не удалось войти');
         }
+        const hasPendingOrder = Boolean(pendingOrderIntent);
         setClientAuth(data.token, data.client);
         if (error) error.hidden = true;
-        closeDialog('clientLoginDialog');
         prefillCheckoutForm();
         showToast(`Здравствуйте, ${state.client.full_name || 'клиент'}!`);
-        openDialog($('#accountDialog'));
-        await renderAccountDialog();
+        if (hasPendingOrder) {
+          closeDialog('clientLoginDialog');
+          continuePendingOrder();
+        } else {
+          closeDialog('clientLoginDialog');
+          openDialog($('#accountDialog'));
+          await renderAccountDialog();
+        }
       } catch (err) {
         if (error) {
           error.hidden = false;
@@ -958,6 +1049,84 @@ function setupClientAuth() {
       }
     });
   }
+  const loginDialog = $('#clientLoginDialog');
+  if (loginDialog) {
+    $$('[data-auth-tab]', loginDialog).forEach((tab) => {
+      tab.addEventListener('click', () => setAuthTab(tab.dataset.authTab));
+    });
+    loginDialog.addEventListener('close', () => {
+      // если вход/регистрация не завершились — забываем отложенное оформление заказа
+      if (!isClientLoggedIn()) pendingOrderIntent = null;
+    });
+  }
+
+  const registerForm = $('#clientRegisterForm');
+  if (registerForm) {
+    registerForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const error = $('#clientRegisterError');
+      const button = registerForm.querySelector('button[type="submit"]');
+      const fullName = registerForm.full_name.value.trim();
+      const phone = registerForm.phone.value.trim();
+      const email = registerForm.email.value.trim();
+      const login = registerForm.login.value.trim();
+      const password = registerForm.password.value;
+
+      const fail = (message, field) => {
+        if (error) { error.hidden = false; error.textContent = message; }
+        if (field && typeof field.focus === 'function') field.focus();
+      };
+
+      if (fullName.length < 2) { fail('Укажите имя и фамилию.', registerForm.full_name); return; }
+      if (!/^\+?[0-9\s\-()]{7,20}$/.test(phone) || phone.replace(/\D/g, '').length < 7) {
+        fail('Укажите корректный телефон, например +375 29 123-45-67.', registerForm.phone);
+        return;
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fail('Проверьте адрес e-mail.', registerForm.email); return; }
+      if (!/^[A-Za-z0-9_.\-]{3,50}$/.test(login)) {
+        fail('Логин — от 3 до 50 символов: латиница, цифры, точка, дефис или подчёркивание.', registerForm.login);
+        return;
+      }
+      if (password.length < 6) { fail('Пароль должен быть не короче 6 символов.', registerForm.password); return; }
+
+      if (button) button.disabled = true;
+      if (error) { error.hidden = true; error.textContent = ''; }
+      try {
+        let response;
+        try {
+          response = await fetch('/api/client/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ full_name: fullName, phone, email, login, password })
+          });
+        } catch (e) {
+          throw new Error('Сервер с базой данных недоступен. Регистрация работает при запущенном сервере.');
+        }
+        let data = null;
+        try { data = await response.json(); } catch (e) { data = null; }
+        if (!data) throw new Error('Сервер не вернул ответ. Попробуйте ещё раз.');
+        if (!response.ok || !data.ok) throw new Error(data.error || 'Не удалось зарегистрироваться');
+
+        const hasPendingOrder = Boolean(pendingOrderIntent);
+        setClientAuth(data.token, data.client);
+        registerForm.reset();
+        showToast(`Добро пожаловать, ${state.client.full_name || 'клиент'}!`);
+        closeDialog('clientLoginDialog');
+        prefillCheckoutForm();
+        if (hasPendingOrder) {
+          continuePendingOrder();
+        } else {
+          openDialog($('#accountDialog'));
+          await renderAccountDialog();
+        }
+      } catch (err) {
+        if (error) { error.hidden = false; error.textContent = err.message || 'Не удалось зарегистрироваться'; }
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  }
+
   const accountContent = $('#accountContent');
   if (accountContent) {
     accountContent.addEventListener('click', (event) => {
@@ -1179,20 +1348,33 @@ function makeOrderNumber() {
   return `KC-${date}-${Math.floor(1000 + Math.random() * 8999)}`;
 }
 
-/* Отправляет заказ на локальный сервер, который пишет его в базу данных.
+/* Отправляет заказ на сервер, который пишет его в базу данных.
+   Оформление доступно только вошедшему клиенту: токен уходит в Authorization.
    Если сервер базы недоступен (сайт открыт без него), возвращает null —
-   тогда заказ оформляется как раньше, без записи в базу. */
+   тогда заказ оформляется как раньше, без записи в базу.
+   Если сервер отклонил токен (401), выбрасывает ошибку со status = 401. */
 async function submitOrderToDb(payload) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (state.clientToken) headers.Authorization = `Bearer ${state.clientToken}`;
   try {
     const response = await fetch('/api/order', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload)
     });
+    if (response.status === 401) {
+      let data = null;
+      try { data = await response.json(); } catch (error) { data = null; }
+      const authError = new Error((data && data.error) || 'Требуется вход в личный кабинет');
+      authError.status = 401;
+      authError.data = data;
+      throw authError;
+    }
     if (!response.ok) return null;
     const data = await response.json();
     return data && data.ok ? data : null;
   } catch (error) {
+    if (error && error.status === 401) throw error;
     return null;
   }
 }
@@ -1216,17 +1398,28 @@ function setupForms() {
     deliveryForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!deliveryForm.reportValidity()) return;
+      if (!requireClientForOrder({ type: 'delivery' }, 'Чтобы оформить заказ, войдите в личный кабинет или зарегистрируйтесь. После входа заявка отправится автоматически.')) return;
 
       const data = new FormData(deliveryForm);
-      const saved = await submitOrderToDb({
-        name: formValue(data, 'name'),
-        phone: formValue(data, 'phone'),
-        address: formValue(data, 'address'),
-        date: formValue(data, 'date'),
-        time: formValue(data, 'time'),
-        comment: formValue(data, 'comment'),
-        items: [{ code: formValue(data, 'bouquet'), size: 'classic', qty: 1 }]
-      });
+      let saved = null;
+      try {
+        saved = await submitOrderToDb({
+          name: formValue(data, 'name'),
+          phone: formValue(data, 'phone'),
+          address: formValue(data, 'address'),
+          date: formValue(data, 'date'),
+          time: formValue(data, 'time'),
+          comment: formValue(data, 'comment'),
+          items: [{ code: formValue(data, 'bouquet'), size: 'classic', qty: 1 }]
+        });
+      } catch (error) {
+        if (error && error.status === 401) {
+          clearClientAuth();
+          requireClientForOrder({ type: 'delivery' }, 'Сессия истекла — войдите снова, чтобы отправить заявку.');
+          return;
+        }
+        throw error;
+      }
 
       const number = saved && saved.order_no ? saved.order_no : makeOrderNumber();
       const paragraph = deliverySuccess ? deliverySuccess.querySelector('p') : null;
@@ -1268,21 +1461,33 @@ function setupForms() {
         showToast('Корзина пуста — выберите букет в каталоге');
         return;
       }
+      if (!requireClientForOrder({ type: 'checkout' })) return;
 
       const data = new FormData(checkoutForm);
       const submitButton = checkoutForm.querySelector('button[type="submit"]');
       if (submitButton) submitButton.disabled = true;
 
-      const saved = await submitOrderToDb({
-        name: formValue(data, 'name'),
-        phone: formValue(data, 'phone'),
-        address: formValue(data, 'address'),
-        date: formValue(data, 'date'),
-        time: formValue(data, 'time'),
-        comment: formValue(data, 'comment'),
-        payment: formValue(data, 'payment'),
-        items: state.cart.map((item) => ({ code: item.id, size: item.size, qty: item.qty }))
-      });
+      let saved = null;
+      try {
+        saved = await submitOrderToDb({
+          name: formValue(data, 'name'),
+          phone: formValue(data, 'phone'),
+          address: formValue(data, 'address'),
+          date: formValue(data, 'date'),
+          time: formValue(data, 'time'),
+          comment: formValue(data, 'comment'),
+          payment: formValue(data, 'payment'),
+          items: state.cart.map((item) => ({ code: item.id, size: item.size, qty: item.qty }))
+        });
+      } catch (error) {
+        if (submitButton) submitButton.disabled = false;
+        if (error && error.status === 401) {
+          clearClientAuth();
+          requireClientForOrder({ type: 'checkout' }, 'Сессия истекла — войдите снова, чтобы завершить оформление заказа.');
+          return;
+        }
+        throw error;
+      }
 
       if (submitButton) submitButton.disabled = false;
 
@@ -1532,11 +1737,17 @@ function setupGlobalClicks() {
 }
 
 function syncHeroCard() {
-  const product = productById('pudrovy-rassvet');
   const card = $('.hero__card');
-  if (!product || !card) return;
+  if (!card) return;
+  const product = productById(card.dataset.openBouquet || 'pudrovy-rassvet');
+  if (!product) return;
+  const img = $('.hero__card-photo img', card);
   const name = $('strong', card);
   const meta = $('.hero__card-text > span:last-child', card);
+  if (img && product.image) {
+    img.src = product.image;
+    img.alt = `Букет «${product.name}»`;
+  }
   if (name) name.textContent = product.name;
   if (meta) {
     meta.textContent = `${product.stems} ${plural(product.stems, 'стебель', 'стебля', 'стеблей')} · ${formatPrice(product.price)}`;

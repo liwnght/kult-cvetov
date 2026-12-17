@@ -1,0 +1,420 @@
+@charset "UTF-8";
+/* ============================================================
+   Культ цветов — тёмная тема.
+   Подключается после style.css и motion.css, поэтому только
+   переопределяет переменные и отдельные светлые поверхности.
+   Тема хранится в localStorage (kult_theme_v1) и выставляется
+   атрибутом html[data-theme="dark"] ещё до загрузки стилей.
+   ============================================================ */
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* базовые поверхности и текст */
+  --cream: #141117;
+  --cream-2: #1b1720;
+  --cream-3: #201b28;
+  --paper: #221d2a;
+  --ink: #f4eef2;
+  --ink-soft: #cfc5d3;
+  --muted: #a297ab;
+
+  /* акценты: роза и шалфей светлее, чтобы читаться на тёмном */
+  --rose: #d98fa6;
+  --rose-deep: #e8a4ba;
+  --rose-soft: #3a2a34;
+  --rose-tint: #2a1f2b;
+  --sky: #9fc2dd;
+  --sky-deep: #b7d3e8;
+  --sky-soft: #22303c;
+  --sky-tint: #1d2833;
+  --mint: #9cc7aa;
+  --mint-deep: #a9d6b8;
+  --mint-soft: #24322a;
+
+  /* исторические имена: --green/--green-2 становятся светлыми
+     (кнопки и акценты), --plum остаётся тёмным для hover-состояний */
+  --plum: #3a3142;
+  --plum-2: #473c50;
+  --green: #f3e6ee;
+  --green-2: #ffffff;
+  --green-soft: #2a3340;
+  --sage: var(--mint);
+  --sage-soft: #b9e0c6;
+  --accent: var(--rose);
+  --accent-deep: var(--rose-deep);
+  --accent-soft: var(--rose-soft);
+  --accent-tint: var(--rose-tint);
+
+  --line: rgba(244, 238, 242, .12);
+  --line-strong: rgba(244, 238, 242, .22);
+  --shadow: 0 26px 60px -42px rgba(0, 0, 0, .8);
+  --shadow-soft: 0 14px 34px -26px rgba(0, 0, 0, .65);
+}
+
+body,
+.site-header,
+.catalog-toolbar,
+.product-card,
+.tarrif-card {
+  transition: background-color .3s, color .3s, border-color .3s;
+}
+
+html[data-theme="dark"] body { background: var(--cream); color: var(--ink); }
+html[data-theme="dark"] ::selection { background: var(--accent-soft); color: var(--ink); }
+
+/* ---------- шапка ---------- */
+html[data-theme="dark"] .site-header { background: rgba(20, 17, 23, .86); }
+html[data-theme="dark"] .site-header.is-scrolled {
+  background: rgba(20, 17, 23, .95);
+  box-shadow: 0 12px 35px -30px rgba(0, 0, 0, .85);
+}
+
+/* ---------- кнопки ---------- */
+html[data-theme="dark"] .skip-link { color: #141117; }
+html[data-theme="dark"] .btn--ghost:hover { background: rgba(255, 255, 255, .08); }
+html[data-theme="dark"] .btn--light { background: #f4eef2; color: #1c1620; }
+html[data-theme="dark"] .btn--light:hover { background: #ffffff; }
+html[data-theme="dark"] .btn--outline-light { border-color: rgba(244, 238, 242, .38); color: #f4eef2; }
+html[data-theme="dark"] .btn--outline-light:hover { background: rgba(255, 255, 255, .08); border-color: #f4eef2; }
+html[data-theme="dark"] .btn__price { border-left-color: rgba(20, 17, 23, .25); }
+
+/* ---------- фоновые секции с лёгкими градиентами ---------- */
+html[data-theme="dark"] .hero {
+  background:
+    radial-gradient(ellipse 60% 55% at 94% 4%, rgba(217, 143, 166, .14), transparent 70%),
+    radial-gradient(ellipse 50% 45% at 2% 98%, rgba(159, 194, 221, .10), transparent 72%),
+    var(--cream);
+}
+html[data-theme="dark"] .page-hero {
+  background:
+    radial-gradient(ellipse 55% 70% at 94% 2%, rgba(217, 143, 166, .13), transparent 70%),
+    radial-gradient(ellipse 45% 55% at 2% 96%, rgba(159, 194, 221, .09), transparent 72%),
+    var(--cream);
+}
+html[data-theme="dark"] .delivery-form-section {
+  background:
+    radial-gradient(ellipse 55% 70% at 94% 2%, rgba(217, 143, 166, .12), transparent 70%),
+    var(--cream);
+}
+
+/* ---------- главный экран и карточка букета дня ---------- */
+html[data-theme="dark"] .hero__card { box-shadow: 0 34px 70px -46px rgba(0, 0, 0, .85); border-color: rgba(244, 238, 242, .1); }
+html[data-theme="dark"] .hero__card:hover { box-shadow: 0 40px 80px -48px rgba(0, 0, 0, .92); }
+html[data-theme="dark"] .hero__card-arrow { color: #1b141d; }
+html[data-theme="dark"] .hero__card:hover .hero__card-arrow { background: var(--plum-2); color: #f4eef2; }
+html[data-theme="dark"] .hero-feature > .icon { background: rgba(255, 255, 255, .07); }
+
+/* ---------- карточки товаров и бейджи ---------- */
+html[data-theme="dark"] .badge {
+  background: rgba(30, 25, 37, .9);
+  border-color: rgba(255, 255, 255, .1);
+}
+html[data-theme="dark"] .badge--accent { background: var(--accent); color: #1b141d; }
+html[data-theme="dark"] .fav-button {
+  background: rgba(30, 25, 37, .9);
+  border-color: rgba(255, 255, 255, .1);
+}
+html[data-theme="dark"] .fav-button.is-active { background: var(--accent); color: #1b141d; }
+html[data-theme="dark"] .product-card__quick {
+  background: rgba(34, 29, 42, .94);
+  border-color: rgba(255, 255, 255, .1);
+}
+html[data-theme="dark"] .product-card__palette i { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+
+/* ---------- тёмные секции (манифест, CTA, баннер, тарифы, подвал) ---------- */
+html[data-theme="dark"] .manifesto {
+  background:
+    radial-gradient(ellipse at 18% 10%, rgba(156, 199, 170, .1), transparent 55%),
+    radial-gradient(ellipse at 88% 90%, rgba(217, 143, 166, .12), transparent 55%),
+    linear-gradient(135deg, #261c2c 0%, #1b1622 100%);
+  color: #f4eef2;
+}
+html[data-theme="dark"] .cta__inner { background: #241b2a; color: #f4eef2; }
+html[data-theme="dark"] .custom-banner {
+  border: 1px solid rgba(244, 238, 242, .08);
+  background: linear-gradient(135deg, #2b1f31 0%, #201927 100%);
+  color: #f4eef2;
+}
+html[data-theme="dark"] .tariff-card--accent {
+  border-color: rgba(232, 164, 186, .28);
+  background: linear-gradient(160deg, #2c2033 0%, #211a29 100%);
+  color: #f4eef2;
+}
+html[data-theme="dark"] .tariff-card__badge { background: var(--sage); color: #1c1620; }
+html[data-theme="dark"] .tariff-card--accent .tariff-card__label { color: #b9e0c6; }
+html[data-theme="dark"] .tariff-card--accent li .icon { color: var(--sage); }
+html[data-theme="dark"] .footer {
+  border-top: 1px solid rgba(244, 238, 242, .07);
+  background: linear-gradient(180deg, #1c1623 0%, #151119 100%);
+  color: rgba(244, 238, 242, .72);
+}
+html[data-theme="dark"] .footer .logo__name { color: #f4eef2; }
+html[data-theme="dark"] .footer__col a:hover { color: #f4eef2; }
+html[data-theme="dark"] .footer__socials a:hover {
+  background: rgba(255, 255, 255, .12);
+  border-color: rgba(255, 255, 255, .3);
+  color: #ffffff;
+}
+html[data-theme="dark"] .subscribe input { color: #f4eef2; }
+html[data-theme="dark"] .subscribe button { background: #f3e6ee; color: #1b141d; }
+html[data-theme="dark"] .subscribe button:hover { background: var(--accent); color: #1b141d; }
+
+/* ---------- каталог: панель фильтров и поиск ---------- */
+html[data-theme="dark"] .catalog-toolbar {
+  background: rgba(34, 29, 42, .92);
+  box-shadow: 0 18px 40px -38px rgba(0, 0, 0, .9);
+}
+html[data-theme="dark"] .results-count strong { color: var(--ink); }
+
+/* ---------- доставка: карта зон, плашки ---------- */
+html[data-theme="dark"] .delivery-hero__chips span { background: rgba(255, 255, 255, .05); }
+html[data-theme="dark"] .delivery-hero__float {
+  border-color: var(--line);
+  background: rgba(34, 29, 42, .95);
+}
+html[data-theme="dark"] .zone-map {
+  background:
+    linear-gradient(rgba(156, 199, 170, .09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(156, 199, 170, .09) 1px, transparent 1px),
+    radial-gradient(circle at 50% 50%, rgba(217, 143, 166, .16), transparent 55%),
+    var(--paper);
+}
+html[data-theme="dark"] .zone-map__ring { border-color: rgba(244, 238, 242, .2); }
+html[data-theme="dark"] .zone-map__ring--one { background: rgba(255, 255, 255, .06); }
+html[data-theme="dark"] .zone-map__ring--four { border-color: rgba(156, 199, 170, .3); }
+html[data-theme="dark"] .zone-map__center { color: #1b141d; }
+html[data-theme="dark"] .zone-map__label {
+  background: rgba(34, 29, 42, .92);
+  color: var(--ink-soft);
+}
+html[data-theme="dark"] .zone-map__label--center { color: var(--accent-deep); }
+html[data-theme="dark"] .step-card__num { color: #6ea886; }
+
+/* ---------- формы ---------- */
+html[data-theme="dark"] .field input,
+html[data-theme="dark"] .field textarea,
+html[data-theme="dark"] .field select { color: var(--ink); }
+html[data-theme="dark"] .field input::placeholder,
+html[data-theme="dark"] .field textarea::placeholder,
+html[data-theme="dark"] .search-field input::placeholder { color: #9a8ca3; }
+html[data-theme="dark"] .checkbox > span:last-child { color: var(--muted); }
+html[data-theme="dark"] .checkbox a,
+html[data-theme="dark"] .checkbox .link-button { color: var(--ink-soft); }
+html[data-theme="dark"] .checkbox input:checked + .checkbox__box { color: #141117; }
+html[data-theme="dark"] .payment__box { color: var(--ink); }
+html[data-theme="dark"] .payment__option input:checked + .payment__box { color: var(--green); }
+
+/* ---------- диалоги ---------- */
+html[data-theme="dark"] dialog::backdrop { background: rgba(6, 4, 9, .68); }
+html[data-theme="dark"] .modal-close {
+  border-color: var(--line);
+  background: rgba(34, 29, 42, .92);
+}
+html[data-theme="dark"] .bouquet-modal__tag {
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(20, 17, 23, .72);
+  color: #f4eef2;
+}
+html[data-theme="dark"] .bouquet-modal__palette { background: rgba(20, 17, 23, .68); }
+html[data-theme="dark"] .bouquet-modal__media-note { color: rgba(255, 255, 255, .94); }
+html[data-theme="dark"] .size-option.is-active span,
+html[data-theme="dark"] .size-option.is-active em { color: rgba(20, 17, 23, .62); }
+html[data-theme="dark"] .size-option.is-active em { color: rgba(20, 17, 23, .62); }
+html[data-theme="dark"] .size-option.is-active strong { color: #141117; }
+
+/* ---------- тосты, успех, корзина ---------- */
+html[data-theme="dark"] .toast { color: #141117; }
+html[data-theme="dark"] .toast__icon { background: var(--sage); color: #141117; }
+html[data-theme="dark"] .success-modal__icon { color: #141117; }
+html[data-theme="dark"] .cart-button__count { color: #1b141d; border-color: var(--cream); }
+html[data-theme="dark"] .cart-note .icon { color: var(--green); }
+html[data-theme="dark"] .qty button:hover { color: #141117; }
+
+/* ---------- личный кабинет, вход и регистрация ---------- */
+html[data-theme="dark"] .account-button {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, .06);
+}
+html[data-theme="dark"] .login-error {
+  border-color: #5a313b;
+  background: #2f1a20;
+  color: #f3b3c0;
+}
+html[data-theme="dark"] .account-stats > div {
+  border-color: var(--line);
+  background: #1b1622;
+}
+html[data-theme="dark"] .account-access {
+  background: #1a1621;
+  color: var(--ink-soft);
+}
+html[data-theme="dark"] .account-access.is-allowed {
+  border-color: #2f5039;
+  background: #1d2c22;
+  color: #a9d6b8;
+}
+html[data-theme="dark"] .account-access.is-denied {
+  border-color: #57303a;
+  background: #2f1c21;
+  color: #f0a9b8;
+}
+html[data-theme="dark"] .account-order {
+  border-color: var(--line);
+  background: #1c1723;
+}
+html[data-theme="dark"] .db-note {
+  border-color: #2c4155;
+  background: #17222d;
+  color: #cfc5d3;
+}
+html[data-theme="dark"] .db-note__title { color: #8fc7ec; }
+
+/* ---------- слой анимаций (motion.css) ---------- */
+html[data-theme="dark"] .to-top {
+  border-color: var(--line-strong);
+  background: rgba(34, 29, 42, .92);
+  box-shadow: 0 16px 34px -18px rgba(0, 0, 0, .85);
+}
+html[data-theme="dark"] .product-card__media::after {
+  background: radial-gradient(260px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(255, 255, 255, .14), transparent 65%);
+}
+html[data-theme="dark"] .fly-to-cart { border-color: rgba(34, 29, 42, .9); }
+html[data-theme="dark"] .add-button.is-added { color: #1b141d; }
+
+/* ---------- переключатель темы ---------- */
+.theme-toggle {
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--green);
+  transition: background .25s, color .25s, border-color .25s, transform .3s var(--ease);
+}
+.theme-toggle:hover {
+  background: var(--green);
+  border-color: var(--green);
+  color: var(--cream);
+}
+.theme-toggle .icon {
+  grid-area: 1 / 1;
+  width: 19px;
+  height: 19px;
+  transition: opacity .25s, transform .4s var(--ease);
+}
+.theme-toggle__sun { opacity: 0; transform: rotate(-70deg) scale(.5); }
+.theme-toggle__moon { opacity: 1; transform: none; }
+html[data-theme="dark"] .theme-toggle__sun { opacity: 1; transform: none; }
+html[data-theme="dark"] .theme-toggle__moon { opacity: 0; transform: rotate(70deg) scale(.5); }
+
+.mobile-nav__theme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--ink);
+}
+.theme-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background .25s;
+}
+.theme-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .25);
+  transition: transform .25s var(--ease);
+}
+html[data-theme="dark"] .theme-switch { background: var(--accent); }
+html[data-theme="dark"] .theme-switch::after { transform: translateX(20px); background: #141117; }
+
+@media (max-width: 1000px) {
+  /* на планшетах и телефонах переключатель живёт в мобильном меню */
+  .header__actions .theme-toggle { display: none; }
+}
+@media (max-width: 720px) {
+  .theme-toggle { width: 42px; height: 42px; }
+}
+
+/* ---------- вход / регистрация клиента ---------- */
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--cream);
+}
+.auth-tab {
+  height: 40px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 700;
+  transition: background .2s, color .2s, box-shadow .2s;
+}
+.auth-tab:hover { color: var(--ink); }
+.auth-tab.is-active {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 6px 16px -12px rgba(47, 43, 51, .5);
+}
+html[data-theme="dark"] .auth-tab.is-active { background: #2e2737; color: #f4eef2; }
+
+.login-notice {
+  margin: 0 0 14px;
+  padding: 11px 13px;
+  border: 1px solid #f0d9df;
+  border-radius: 12px;
+  background: #fdf4f6;
+  color: #7c4a58;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+html[data-theme="dark"] .login-notice {
+  border-color: #52333d;
+  background: #2a1c23;
+  color: #f0c3cf;
+}
+.client-login-modal__inner .field__hint { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+.client-login-modal__inner .form[hidden] { display: none; }
+
+/* ---------- ротаторы: букет дня и фото каталога ---------- */
+.hero__card-photo img { transition: opacity .35s ease; }
+.hero__card-text { transition: opacity .3s ease; }
+.hero__card.is-swapping .hero__card-photo img,
+.hero__card.is-swapping .hero__card-text { opacity: 0; }
+
+.page-hero__image.has-slides { position: relative; }
+.page-hero__image.has-slides img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity .9s ease;
+}
+.page-hero__image.has-slides img.is-active { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero__card-photo img,
+  .hero__card-text,
+  .page-hero__image.has-slides img { transition: none; }
+}

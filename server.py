@@ -2668,6 +2668,9 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
 
         # 2. Оформление заказа с сайта (корзина или быстрый заказ)
         if path == '/api/order':
+            client_user = self.require_client_auth()
+            if not client_user:
+                return
             try:
                 conn = get_db()
                 cur = conn.cursor()
@@ -2692,21 +2695,24 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 zone_id = int(data.get('zone_id') or (10 if delivery_method == 'pickup' else 1))
                 source = (data.get('source') or 'site')[:30]
 
-                cur.execute("SELECT client_id, bonus_points FROM clients WHERE phone = %s LIMIT 1", (phone,))
+                auth_client_id = client_user.get('client_id')
+                cur.execute(
+                    "SELECT client_id, bonus_points FROM clients WHERE client_id = %s AND is_active = 1 LIMIT 1",
+                    (auth_client_id,),
+                )
                 client_row = cur.fetchone()
-                bonus_before = float(client_row['bonus_points']) if client_row else 0.0
-                if client_row:
-                    client_id = client_row['client_id']
-                    cur.execute(
-                        "UPDATE clients SET full_name = %s, address = COALESCE(%s, address), email = COALESCE(%s, email) WHERE client_id = %s",
-                        (full_name, address or None, email, client_id),
-                    )
-                else:
-                    cur.execute(
-                        "INSERT INTO clients (full_name, phone, email, address) VALUES (%s, %s, %s, %s)",
-                        (full_name, phone, email, address or None),
-                    )
-                    client_id = cur.lastrowid
+                if not client_row:
+                    cur.close()
+                    conn.close()
+                    SESSIONS.pop(self.extract_token(), None)
+                    self.send_json({'ok': False, 'error': 'Личный кабинет не найден — войдите заново.'}, status=401)
+                    return
+                client_id = client_row['client_id']
+                bonus_before = float(client_row['bonus_points'] or 0)
+                cur.execute(
+                    "UPDATE clients SET full_name = %s, address = COALESCE(%s, address), email = COALESCE(%s, email) WHERE client_id = %s",
+                    (full_name, address or None, email, client_id),
+                )
 
                 order_number = f"KC-{datetime.now().strftime('%Y-%m%d')}-{random.randint(100, 999)}"
                 cur.execute(
@@ -2897,6 +2903,85 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': str(e)}, status=500)
             return
 
+        if path == '/api/client/register':
+            full_name = (data.get('full_name') or data.get('name') or '').strip()
+            phone = (data.get('phone') or '').strip()
+            email = (data.get('email') or '').strip() or None
+            login_name = (data.get('login') or data.get('username') or '').strip()
+            password = (data.get('password') or '').strip()
+
+            if len(full_name) < 2 or len(full_name) > 140:
+                self.send_json({'ok': False, 'error': 'Укажите имя и фамилию (от 2 до 140 символов).'}, status=400)
+                return
+            phone_digits = re.sub(r'\D', '', phone)
+            if not re.match(r'^\+?[0-9\s\-()]{7,20}$', phone) or len(phone_digits) < 7:
+                self.send_json({'ok': False, 'error': 'Укажите корректный телефон, например +375 29 123-45-67.'}, status=400)
+                return
+            if email and not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
+                self.send_json({'ok': False, 'error': 'Проверьте адрес электронной почты.'}, status=400)
+                return
+            if not re.match(r'^[A-Za-z0-9_.\-]{3,50}$', login_name):
+                self.send_json({'ok': False, 'error': 'Логин — от 3 до 50 символов: латиница, цифры, точка, дефис или подчёркивание.'}, status=400)
+                return
+            if len(password) < 6:
+                self.send_json({'ok': False, 'error': 'Пароль должен быть не короче 6 символов.'}, status=400)
+                return
+
+            try:
+                conn = get_db()
+                cur = conn.cursor()
+                cur.execute("SELECT client_id FROM clients WHERE phone = %s LIMIT 1", (phone,))
+                if cur.fetchone():
+                    cur.close()
+                    conn.close()
+                    self.send_json({'ok': False, 'error': 'Клиент с таким телефоном уже зарегистрирован. Войдите в личный кабинет.'}, status=409)
+                    return
+                cur.execute("SELECT client_id FROM clients WHERE LOWER(login) = LOWER(%s) LIMIT 1", (login_name,))
+                if cur.fetchone():
+                    cur.close()
+                    conn.close()
+                    self.send_json({'ok': False, 'error': 'Такой логин уже занят — придумайте другой.'}, status=409)
+                    return
+
+                pwd_hash = sha256_hex(password)
+                cur.execute(
+                    """INSERT INTO clients (full_name, phone, email, login, password_hash, is_active)
+                       VALUES (%s, %s, %s, %s, %s, 1)""",
+                    (full_name, phone, email, login_name, pwd_hash),
+                )
+                client_id = cur.lastrowid
+                session_user = {
+                    'username': login_name,
+                    'role': 'client',
+                    'client_id': client_id,
+                    'full_name': full_name,
+                }
+                token = sha256_hex(f"client:{login_name}:{time.time()}:{random.random()}")
+                SESSIONS[token] = session_user
+                log_admin_action(
+                    conn,
+                    session_user,
+                    'register',
+                    'clients',
+                    client_id,
+                    f"Регистрация клиента «{full_name}» на сайте",
+                )
+                profile = get_client_profile(conn, client_id)
+                cur.close()
+                conn.commit()
+                conn.close()
+                bump_sync('new_client')
+                self.send_json({
+                    'ok': True,
+                    'token': token,
+                    'client': profile,
+                    'engine': DB_ENGINE,
+                    'login_status': {'locked': False, 'seconds_left': 0, 'failed_count': 0, 'attempts_left': LOCK_AFTER_ATTEMPTS},
+                })
+            except Exception as e:
+                self.send_json({'ok': False, 'error': f'Не удалось зарегистрироваться: {e}'}, status=500)
+            return
+
         if path == '/api/client/login':
             username = (data.get('username') or data.get('login') or '').strip()
             password = (data.get('password') or '').strip()
@@ -2919,7 +3004,7 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     """SELECT client_id, full_name, phone, email, city, address,
                               bonus_points, discount_pct, login, is_active
                          FROM clients
-                        WHERE login = %s AND password_hash = %s AND is_active = 1
+                        WHERE LOWER(login) = LOWER(%s) AND password_hash = %s AND is_active = 1
                         LIMIT 1""",
                     (username, pwd_hash),
                 )
