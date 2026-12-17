@@ -523,6 +523,14 @@ function renderCatalog(animate = true) {
     countNode.innerHTML = `<strong>${list.length}</strong> ${plural(list.length, 'букет', 'букета', 'букетов')}`;
   }
 
+  const total = BOUQUETS.length;
+  const heroCount = $('#heroBouquetCount');
+  if (heroCount) {
+    heroCount.textContent = `${total} ${plural(total, 'авторский букет', 'авторских букета', 'авторских букетов')}`;
+  }
+  const heroSticker = $('#heroCollectionCount');
+  if (heroSticker) heroSticker.textContent = total;
+
   const filtersUsed = state.category !== 'all' || state.type !== 'all' || state.price !== 'all'
     || state.search.trim() !== '' || state.showFavorites;
   const reset = $('#resetFilters');
