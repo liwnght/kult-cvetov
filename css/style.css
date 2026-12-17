@@ -1223,8 +1223,7 @@ p, h1, h2, h3, h4, blockquote, figure { margin: 0; }
    Catalog
    ============================================================ */
 .catalog-toolbar {
-  position: sticky;
-  top: calc(var(--header-h) + 12px);
+  position: relative;
   z-index: 40;
   margin-bottom: 34px;
   padding: 17px 20px;
