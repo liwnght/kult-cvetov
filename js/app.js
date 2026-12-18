@@ -48,16 +48,24 @@ const liveSessionId = (() => {
 
 async function trackCartEvent(eventType, payload = {}) {
   try {
+    const body = {
+      session_id: liveSessionId,
+      event_type: eventType,
+      page: window.location.hash || window.location.pathname,
+      ...payload
+    };
+    if (body.bouquet_slug == null && body.code) body.bouquet_slug = body.code;
+    if (body.bouquet_title == null && body.name) body.bouquet_title = body.name;
+    if (body.unit_price == null && body.price != null) body.unit_price = body.price;
+    if (body.size_code == null && body.size) body.size_code = body.size;
+    const totals = cartTotals();
+    if (body.cart_total == null) body.cart_total = totals.total;
+    if (body.cart_count == null) body.cart_count = totals.count;
     await fetch('/api/cart-event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       keepalive: true,
-      body: JSON.stringify({
-        session_id: liveSessionId,
-        event_type: eventType,
-        page: window.location.hash || window.location.pathname,
-        ...payload
-      })
+      body: JSON.stringify(body)
     });
   } catch (error) {
     /* сайт должен работать и без запущенного сервера */
@@ -873,7 +881,10 @@ function prefillCheckoutForm() {
   const phone = form.querySelector('[name="phone"]');
   const address = form.querySelector('[name="address"]');
   if (name && !name.value) name.value = state.client.full_name || '';
-  if (phone && !phone.value) phone.value = state.client.phone || '';
+  if (phone && !phone.value) {
+    if (window.KultPhone) window.KultPhone.setValue(phone, state.client.phone || '');
+    else phone.value = state.client.phone || '';
+  }
   if (address && !address.value) address.value = state.client.address || '';
 }
 
@@ -1086,8 +1097,9 @@ function setupClientAuth() {
       };
 
       if (fullName.length < 2) { fail('Укажите имя и фамилию.', registerForm.full_name); return; }
-      if (!/^\+?[0-9\s\-()]{7,20}$/.test(phone) || phone.replace(/\D/g, '').length < 7) {
-        fail('Укажите корректный телефон, например +375 29 123-45-67.', registerForm.phone);
+      const normalizedPhone = window.KultPhone ? window.KultPhone.normalizePhone(phone) : '';
+      if (!normalizedPhone) {
+        fail('Введите белорусский номер телефона в формате +375 (29) 123-45-67.', registerForm.phone);
         return;
       }
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fail('Проверьте адрес e-mail.', registerForm.email); return; }
@@ -1105,7 +1117,7 @@ function setupClientAuth() {
           response = await fetch('/api/client/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ full_name: fullName, phone, email, login, password })
+            body: JSON.stringify({ full_name: fullName, phone: normalizedPhone, email, login, password })
           });
         } catch (e) {
           throw new Error('Сервер с базой данных недоступен. Регистрация работает при запущенном сервере.');
@@ -1405,6 +1417,8 @@ function describeDbChanges(saved) {
 const formValue = (data, name) => String(data.get(name) || '').trim();
 
 function setupForms() {
+  if (window.KultPhone) window.KultPhone.attachAll(document);
+
   const deliveryForm = $('#deliveryOrderForm');
   const deliverySuccess = $('#deliverySuccess');
   if (deliveryForm) {
@@ -1524,7 +1538,7 @@ function setupForms() {
       trackCartEvent('checkout', {
         code: state.cart[0] ? state.cart[0].id : null,
         size: state.cart[0] ? state.cart[0].size : 'classic',
-        qty: totals.count,
+        qty: 1,
         price: totals.total
       });
 

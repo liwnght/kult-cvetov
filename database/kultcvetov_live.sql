@@ -304,8 +304,7 @@ CREATE TABLE reviews (
 CREATE TABLE cart_events (
   event_id      BIGINT AUTO_INCREMENT PRIMARY KEY,
   session_id    VARCHAR(64)   NOT NULL,
-  event_type    ENUM('add','update','remove','clear','open_checkout','Quick_order')
-                              NOT NULL DEFAULT 'add',
+  event_type    VARCHAR(32)   NOT NULL DEFAULT 'add',
   bouquet_id    INT           NULL,
   bouquet_title VARCHAR(140)  NULL,
   size_code     CHAR(1)       NULL,

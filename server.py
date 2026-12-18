@@ -131,6 +131,33 @@ def normalize_size_code(value, default='M'):
     return SIZE_CODE_ALIASES.get(raw[:1], default)
 
 
+BY_PHONE_CODES = frozenset(('15', '16', '17', '21', '22', '23', '25', '29', '33', '44'))
+BY_PHONE_ERROR = 'Укажите белорусский номер телефона в формате +375 (29) 123-45-67.'
+
+
+def normalize_by_phone(value):
+    """Проверяет белорусский номер и возвращает его в едином формате +375 XX XXX-XX-XX."""
+    raw = str(value or '').strip()
+    if not raw:
+        return None
+    digits = re.sub(r'\D', '', raw)
+    if digits.startswith('375'):
+        national = digits[3:]
+    elif digits.startswith('80') and len(digits) > 9:
+        national = digits[2:]
+    elif digits.startswith('0'):
+        national = digits.lstrip('0')
+    else:
+        national = digits
+    if national.startswith('80') and len(national) > 9:
+        national = national[2:]
+    if national.startswith('0'):
+        national = national.lstrip('0')
+    if len(national) != 9 or national[:2] not in BY_PHONE_CODES:
+        return None
+    return f"+375 {national[:2]} {national[2:5]}-{national[5:7]}-{national[7:9]}"
+
+
 def describe_db_error(error):
     """Достаёт понятный текст из ошибки базы, вызванной триггером или ограничением."""
     raw = str(error)
@@ -1340,6 +1367,20 @@ def ensure_app_schema():
 
         if DB_ENGINE == 'mysql':
             cur.execute(
+                """SELECT DATA_TYPE
+                     FROM information_schema.columns
+                    WHERE table_schema = DATABASE()
+                      AND table_name = 'cart_events'
+                      AND column_name = 'event_type'"""
+            )
+            ce_col = cur.fetchone()
+            if ce_col and str(ce_col.get('DATA_TYPE') or '').lower() == 'enum':
+                cur.execute(
+                    "ALTER TABLE cart_events MODIFY COLUMN event_type VARCHAR(32) NOT NULL DEFAULT 'add'"
+                )
+
+        if DB_ENGINE == 'mysql':
+            cur.execute(
                 """SELECT table_name AS name
                      FROM information_schema.tables
                     WHERE table_schema = DATABASE()
@@ -2467,13 +2508,13 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     if sid not in sessions_map:
                         sessions_map[sid] = {
                             'session_id': sid,
-                            'checkouts': 1 if ev.get('event_type') in ('open_checkout', 'quick_order') else 0,
+                            'checkouts': 1 if ev.get('event_type') in ('open_checkout', 'quick_order', 'checkout') else 0,
                             'last_seen': ev.get('created_at'),
                             'total': float(ev.get('cart_total') or 0),
                             'items_by_name': {},
                         }
                     else:
-                        if ev.get('event_type') in ('open_checkout', 'quick_order'):
+                        if ev.get('event_type') in ('open_checkout', 'quick_order', 'checkout'):
                             sessions_map[sid]['checkouts'] = 1
                     bname = ed.get('bouquet_name')
                     if bname and ev.get('event_type') in ('add', 'update', 'quick_order'):
@@ -2555,14 +2596,14 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     sql += " AND (vs.full_name LIKE %s OR vs.phone LIKE %s OR COALESCE(vs.email,'') LIKE %s OR COALESCE(vs.city,'') LIKE %s)"
                     like = f"%{search_q}%"
                     params.extend([like, like, like, like])
-                sql += " ORDER BY vs.total_spent DESC, vs.client_id ASC"
+                sql += " ORDER BY vs.client_id DESC"
                 cur.execute(sql, params)
                 clients = []
                 for r in cur.fetchall():
                     cd = dict(r)
                     cd['id'] = r['client_id']
                     cd['level'] = r.get('client_level') or 'Стандарт'
-                    cd['last_order_at'] = r.get('last_order_date')
+                    cd['last_order_at'] = r.get('last_order_at')
                     clients.append(cd)
                 cur.close()
                 conn.close()
@@ -2777,9 +2818,9 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
             try:
                 conn = get_db()
                 cur = conn.cursor()
-                slug = (data.get('bouquet_slug') or '').strip()
+                slug = (data.get('bouquet_slug') or data.get('slug') or data.get('code') or '').strip()
                 bouquet_id = data.get('bouquet_id')
-                bouquet_title = data.get('bouquet_title') or ''
+                bouquet_title = (data.get('bouquet_title') or data.get('name') or data.get('product_name') or '').strip()
                 if slug and not bouquet_id:
                     cur.execute("SELECT bouquet_id, name FROM bouquets WHERE slug = %s LIMIT 1", (slug,))
                     b = cur.fetchone()
@@ -2787,10 +2828,25 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                         bouquet_id = b['bouquet_id']
                         if not bouquet_title:
                             bouquet_title = b['name']
+                if bouquet_id and not bouquet_title:
+                    cur.execute("SELECT name FROM bouquets WHERE bouquet_id = %s LIMIT 1", (bouquet_id,))
+                    b = cur.fetchone()
+                    if b:
+                        bouquet_title = b['name']
 
                 ev_type = data.get('event_type') or 'add'
-                if ev_type not in ('add', 'update', 'remove', 'clear', 'open_checkout', 'quick_order'):
+                if ev_type not in ('view', 'add', 'update', 'remove', 'clear', 'open_checkout', 'quick_order', 'checkout'):
                     ev_type = 'add'
+                qty_raw = data.get('qty')
+                qty = int(qty_raw) if qty_raw is not None else 1
+                unit_price = data.get('unit_price')
+                if unit_price is None:
+                    unit_price = data.get('price')
+                cart_total = data.get('cart_total')
+                if cart_total is None:
+                    cart_total = data.get('total')
+                size_code = (data.get('size_code') or data.get('size') or 'M')
+                size_code = str(size_code).strip().upper()[:1] or 'M'
 
                 cur.execute(
                     """INSERT INTO cart_events
@@ -2801,10 +2857,10 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                         ev_type,
                         bouquet_id,
                         (bouquet_title or None),
-                        (data.get('size_code') or 'M')[:1],
-                        int(data.get('qty') or 1),
-                        float(data.get('unit_price') or 0),
-                        float(data.get('cart_total') or 0),
+                        size_code,
+                        qty,
+                        float(unit_price or 0),
+                        float(cart_total or 0),
                         int(data.get('cart_count') or 0),
                         (data.get('client_hint') or 'Посетитель сайта')[:140],
                     ),
@@ -2824,11 +2880,20 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
             client_user = self.require_client_auth()
             if not client_user:
                 return
+            phone = normalize_by_phone(data.get('phone'))
+            if not phone:
+                self.send_json({'ok': False, 'error': BY_PHONE_ERROR}, status=400)
+                return
+            recipient_phone = phone
+            if data.get('recipientPhone'):
+                recipient_phone = normalize_by_phone(data.get('recipientPhone'))
+                if not recipient_phone:
+                    self.send_json({'ok': False, 'error': BY_PHONE_ERROR}, status=400)
+                    return
             try:
                 conn = get_db()
                 cur = conn.cursor()
                 full_name = (data.get('name') or 'Гость сайта').strip()
-                phone = (data.get('phone') or '+375 29 000-00-00').strip()
                 email = (data.get('email') or '').strip() or None
                 delivery_method = data.get('delivery') or 'courier'
                 if delivery_method not in ('courier', 'pickup'):
@@ -2837,7 +2902,6 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                 if delivery_method == 'pickup' and not address:
                     address = 'Самовывоз (ул. Зыбицкая, 12)'
                 recipient_name = (data.get('recipientName') or full_name).strip()
-                recipient_phone = (data.get('recipientPhone') or phone).strip()
                 delivery_date = data.get('date') or date.today().isoformat()
                 delivery_slot = data.get('slot') or data.get('time') or '12:00–15:00'
                 card_text = (data.get('card') or data.get('comment') or '').strip() or None
@@ -3082,17 +3146,16 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
 
         if path == '/api/client/register':
             full_name = (data.get('full_name') or data.get('name') or '').strip()
-            phone = (data.get('phone') or '').strip()
+            phone = normalize_by_phone(data.get('phone'))
+            if not phone:
+                self.send_json({'ok': False, 'error': BY_PHONE_ERROR}, status=400)
+                return
             email = (data.get('email') or '').strip() or None
             login_name = (data.get('login') or data.get('username') or '').strip()
             password = (data.get('password') or '').strip()
 
             if len(full_name) < 2 or len(full_name) > 140:
                 self.send_json({'ok': False, 'error': 'Укажите имя и фамилию (от 2 до 140 символов).'}, status=400)
-                return
-            phone_digits = re.sub(r'\D', '', phone)
-            if not re.match(r'^\+?[0-9\s\-()]{7,20}$', phone) or len(phone_digits) < 7:
-                self.send_json({'ok': False, 'error': 'Укажите корректный телефон, например +375 29 123-45-67.'}, status=400)
                 return
             if email and not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
                 self.send_json({'ok': False, 'error': 'Проверьте адрес электронной почты.'}, status=400)
@@ -3251,14 +3314,22 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
             user = self.require_auth(roles=('admin', 'manager'))
             if not user:
                 return
+            c_phone = normalize_by_phone(data.get('phone') or data.get('client_phone'))
+            if not c_phone:
+                self.send_json({'ok': False, 'error': BY_PHONE_ERROR}, status=400)
+                return
+            rec_phone = c_phone
+            if data.get('recipient_phone'):
+                rec_phone = normalize_by_phone(data.get('recipient_phone'))
+                if not rec_phone:
+                    self.send_json({'ok': False, 'error': BY_PHONE_ERROR}, status=400)
+                    return
             try:
                 conn = get_db()
                 cur = conn.cursor()
                 c_name = (data.get('name') or data.get('client_name') or 'Клиент').strip()
-                c_phone = (data.get('phone') or data.get('client_phone') or '+375 29 000-00-00').strip()
                 c_email = (data.get('email') or data.get('client_email') or '').strip() or None
                 rec_name = (data.get('recipient_name') or c_name).strip()
-                rec_phone = (data.get('recipient_phone') or c_phone).strip()
                 del_method = data.get('delivery_method') or 'courier'
                 del_address = (data.get('address') or data.get('delivery_address') or 'Самовывоз (ул. Зыбицкая, 12)').strip()
                 del_date = data.get('date') or data.get('delivery_date') or date.today().isoformat()
@@ -3518,6 +3589,10 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
             user = self.require_auth(roles=('admin', 'manager'))
             if not user:
                 return
+            phone = normalize_by_phone(data.get('phone'))
+            if not phone:
+                self.send_json({'ok': False, 'error': BY_PHONE_ERROR}, status=400)
+                return
             try:
                 conn = get_db()
                 cur = conn.cursor()
@@ -3526,7 +3601,7 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                     (
                         (data.get('full_name') or 'Новый клиент').strip(),
-                        (data.get('phone') or '').strip(),
+                        phone,
                         (data.get('email') or '').strip() or None,
                         (data.get('city') or 'Минск').strip(),
                         (data.get('address') or '').strip() or None,
@@ -4189,6 +4264,14 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     data['status'] = 'completed'
                 if 'discount' in data and 'discount_amount' not in data:
                     data['discount_amount'] = float(data['discount'] or 0)
+                if 'recipient_phone' in data and data['recipient_phone'] is not None:
+                    normalized_recipient = normalize_by_phone(data['recipient_phone'])
+                    if not normalized_recipient:
+                        cur.close()
+                        conn.close()
+                        self.send_json({'ok': False, 'error': BY_PHONE_ERROR}, status=400)
+                        return
+                    data['recipient_phone'] = normalized_recipient
 
                 fields = []
                 params = []
@@ -4368,6 +4451,14 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                     conn.close()
                     self.send_json({'ok': False, 'error': 'Клиент не найден'}, status=404)
                     return
+                new_phone = existing['phone']
+                if 'phone' in data and str(data.get('phone') or '').strip():
+                    new_phone = normalize_by_phone(data.get('phone'))
+                    if not new_phone:
+                        cur.close()
+                        conn.close()
+                        self.send_json({'ok': False, 'error': BY_PHONE_ERROR}, status=400)
+                        return
                 cur.execute(
                     """UPDATE clients
                        SET full_name=%s, phone=%s, email=%s, city=%s, address=%s,
@@ -4375,7 +4466,7 @@ class BaseAppHandler(SimpleHTTPRequestHandler):
                        WHERE client_id=%s""",
                     (
                         (data.get('full_name') or existing['full_name']).strip(),
-                        (data.get('phone') or existing['phone']).strip(),
+                        new_phone,
                         (data.get('email') if 'email' in data else existing.get('email')),
                         (data.get('city') or existing.get('city') or 'Минск').strip(),
                         (data.get('address') if 'address' in data else existing.get('address')),

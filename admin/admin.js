@@ -83,7 +83,7 @@ const statusLabels = {
   cancelled: 'Отменён'
 };
 const paymentLabels = { card: 'Карта', cash: 'Наличные', erip: 'ЕРИП', pending: 'Ожидает', paid: 'Оплачен', refunded: 'Возврат' };
-const eventLabels = { view: 'просмотр', add: 'в корзину', update: 'изменение', remove: 'удаление', clear: 'очистка', checkout: 'оформление' };
+const eventLabels = { view: 'просмотр', add: 'в корзину', update: 'изменение', remove: 'удаление', clear: 'очистка', checkout: 'оформление', open_checkout: 'оформление', quick_order: 'быстрый заказ' };
 const deliveryLabels = { courier: 'Курьер', pickup: 'Самовывоз', post: 'Почта' };
 const sourceLabels = { site: 'Сайт', admin: 'Панель', phone: 'Телефон' };
 const sizeLabels = { classic: 'Классический', grand: 'Большой', lux: 'Люкс' };
@@ -341,6 +341,7 @@ function toast(message, type = 'ok') {
 function showModal(html, options = {}) {
   const root = $('#modalRoot');
   root.innerHTML = `<div class="modal-backdrop"><div class="modal ${options.wide ? 'modal--wide' : ''}"><button class="modal-close" type="button" data-close-modal aria-label="Закрыть">×</button>${html}</div></div>`;
+  if (window.KultPhone) window.KultPhone.attachAll(root);
   document.body.style.overflow = 'hidden';
 }
 function closeModal() {
@@ -810,14 +811,22 @@ async function openNewOrder() {
   form.addEventListener('input', recalc);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const phoneField = form.querySelector('[name="phone"]');
+    if (phoneField) {
+      const validPhone = window.KultPhone ? window.KultPhone.validate(phoneField) : true;
+      if (!validPhone) { phoneField.reportValidity(); return; }
+    }
     const fd = new FormData(form);
     const items = $$('#noItems .no-row').map((row) => ({
       code: row.querySelector('[name="code"]').value,
       size: row.querySelector('[name="size"]').value,
       qty: Number(row.querySelector('[name="qty"]').value) || 1
     })).filter((it) => it.code);
+    const normalizedPhone = window.KultPhone
+      ? window.KultPhone.normalizePhone(fd.get('phone'))
+      : fd.get('phone');
     const payload = {
-      name: fd.get('name'), phone: fd.get('phone'), address: fd.get('address'),
+      name: fd.get('name'), phone: normalizedPhone, address: fd.get('address'),
       date: fd.get('date'), time: fd.get('time'), payment: fd.get('payment'),
       comment: fd.get('comment'), items
     };
@@ -1086,7 +1095,16 @@ function openClientForm(id = null) {
       email: fd.get('email') || null,
       address: fd.get('address') || null
     };
-    if (!c) payload.phone = fd.get('phone');
+    if (!c) {
+      const phoneField = event.currentTarget.querySelector('[name="phone"]');
+      if (phoneField && window.KultPhone && !window.KultPhone.validate(phoneField)) {
+        phoneField.reportValidity();
+        return;
+      }
+      payload.phone = window.KultPhone
+        ? window.KultPhone.normalizePhone(fd.get('phone'))
+        : fd.get('phone');
+    }
     if (isAdmin() && fd.get('bonus_points') !== null) payload.bonus_points = fd.get('bonus_points');
     try {
       if (c) await api(`/clients/${c.id}`, { method: 'PATCH', body: JSON.stringify(payload) });

@@ -42,7 +42,8 @@
   <link rel="stylesheet" href="css/theme.css?v=20261218a">
   <script>document.documentElement.classList.add('js');</script>
   <script src="js/data.js?v=f05acb8c" defer></script>
-  <script src="js/app.js?v=20261218a" defer></script>
+  <script src="js/phone.js?v=20261218b" defer></script>
+  <script src="js/app.js?v=20261218b" defer></script>
   <script src="js/motion.js?v=20261217a" defer></script>
   <script src="js/theme.js?v=20261218a" defer></script>
   <script src="js/rotators.js?v=20261218a" defer></script>
@@ -893,7 +894,7 @@
                 </label>
                 <label class="field">
                   <span class="field__label">Телефон <b>*</b></span>
-                  <input type="tel" name="phone" placeholder="+375 (__) ___-__-__" required autocomplete="tel" inputmode="tel" pattern="[0-9+\-\(\)\s]{9,20}" title="Введите номер телефона: цифры, пробелы, скобки, дефис или +">
+                  <input type="tel" name="phone" placeholder="+375 (29) 123-45-67" required autocomplete="tel" inputmode="tel" maxlength="19" pattern="\+375 \(\d{2}\) \d{3}-\d{2}-\d{2}" title="Введите белорусский номер в формате +375 (29) 123-45-67" data-phone-mask>
                 </label>
               </div>
               <label class="field">
@@ -1144,7 +1145,7 @@
           </label>
           <label class="field">
             <span class="field__label">Телефон <b>*</b></span>
-            <input type="tel" name="phone" placeholder="+375 (__) ___-__-__" required autocomplete="tel" inputmode="tel" pattern="[0-9+\-\(\)\s]{9,20}" title="Введите номер телефона: цифры, пробелы, скобки, дефис или +">
+            <input type="tel" name="phone" placeholder="+375 (29) 123-45-67" required autocomplete="tel" inputmode="tel" maxlength="19" pattern="\+375 \(\d{2}\) \d{3}-\d{2}-\d{2}" title="Введите белорусский номер в формате +375 (29) 123-45-67" data-phone-mask>
           </label>
         </div>
         <label class="field">
@@ -1283,7 +1284,7 @@
         </label>
         <label class="field">
           <span class="field__label">Телефон</span>
-          <input type="tel" name="phone" autocomplete="tel" placeholder="+375 29 123-45-67" required>
+          <input type="tel" name="phone" autocomplete="tel" inputmode="tel" placeholder="+375 (29) 123-45-67" required maxlength="19" pattern="\+375 \(\d{2}\) \d{3}-\d{2}-\d{2}" title="Введите белорусский номер в формате +375 (29) 123-45-67" data-phone-mask>
         </label>
         <label class="field">
           <span class="field__label">E-mail <span class="field__hint">— необязательно</span></span>
